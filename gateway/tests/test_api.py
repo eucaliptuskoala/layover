@@ -180,19 +180,63 @@ async def test_cors_preflight(test_client: AsyncClient):
     response = await test_client.options('/api/bookings', headers=headers)
 
     assert response.status_code == 200
-    assert response.headers.get('access-control-allow-origin') in ('*', 'http://localhost:5173')
+    assert response.headers.get('access-control-allow-origin') == 'http://localhost:5173'
+    assert response.headers.get('access-control-allow-credentials') is None
+
+
+@pytest.mark.asyncio
+async def test_cors_disallows_untrusted_origin_and_credentials(test_client: AsyncClient):
+    headers = {
+        'Origin': 'https://untrusted.example',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'Content-Type',
+    }
+    response = await test_client.options('/api/bookings', headers=headers)
+
+    assert response.headers.get('access-control-allow-origin') is None
+    assert response.headers.get('access-control-allow-credentials') is None
+
+
+@pytest.mark.asyncio
+async def test_booking_validation_rejects_invalid_booking_id_and_non_finite_floats(test_client: AsyncClient):
+    bad_id = await test_client.post('/api/bookings', json={'booking_id': '../health'})
+    assert bad_id.status_code == 422
+
+    bad_audit = await test_client.get('/api/bookings/%3Fx=1/audit')
+    assert bad_audit.status_code == 422
+
+    bad_float = await test_client.post(
+        '/api/bookings',
+        content='{"orchestrator":"temporal","scenario":"custom","flight_price":Infinity,"hotel_price":10}',
+        headers={'Content-Type': 'application/json'},
+    )
+    assert bad_float.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_slow_demo_allows_zero_delay_override():
+    from models import BookingRequest, ScenarioType
+    from scenarios import resolve_booking_payload
+
+    payload = resolve_booking_payload(BookingRequest(scenario=ScenarioType.SLOW_DEMO, delay_seconds=0.0))
+    assert payload['delay_seconds'] == 0.0
+
+    default_payload = resolve_booking_payload(BookingRequest(scenario=ScenarioType.SLOW_DEMO))
+    assert default_payload['delay_seconds'] == 4.0
 
 
 @pytest.mark.asyncio
 async def test_audit_endpoint_detects_stranded_hold(test_client: AsyncClient, monkeypatch):
-    """Verifies that the audit endpoint queries microservices and flags stranded holds."""
+    """Verifies that the audit endpoint queries exact service paths and flags stranded holds."""
     import httpx
 
     original_get = httpx.AsyncClient.get
+    requested_paths = []
 
     async def mock_get(self, url, *args, **kwargs):
         url_str = str(url)
-        if '8001' in url_str:  # Flight service
+        if '8001/reservations/bk-stranded-test' in url_str:
+            requested_paths.append(httpx.URL(url_str).path)
             return httpx.Response(
                 status_code=200,
                 json={
@@ -201,8 +245,21 @@ async def test_audit_endpoint_detects_stranded_hold(test_client: AsyncClient, mo
                     'status': 'RESERVED',
                 },
             )
-        elif '8002' in url_str or '8003' in url_str:  # Hotel & Payment services
+        if '8002/reservations/bk-stranded-test' in url_str:
+            requested_paths.append(httpx.URL(url_str).path)
             return httpx.Response(status_code=404, json={'detail': 'Not found'})
+        if '8003/payment/bk-stranded-test' in url_str:
+            requested_paths.append(httpx.URL(url_str).path)
+            return httpx.Response(
+                status_code=200,
+                json={
+                    'payment_id': 'pay-stranded-1',
+                    'booking_id': 'bk-stranded-test',
+                    'customer_id': 'user_1',
+                    'amount': 400.0,
+                    'status': 'CHARGED',
+                },
+            )
         return await original_get(self, url, *args, **kwargs)
 
     monkeypatch.setattr(httpx.AsyncClient, 'get', mock_get)
@@ -210,6 +267,10 @@ async def test_audit_endpoint_detects_stranded_hold(test_client: AsyncClient, mo
     response = await test_client.get('/api/bookings/bk-stranded-test/audit')
 
     assert response.status_code == 200
+    assert set(requested_paths) == {
+        '/reservations/bk-stranded-test',
+        '/payment/bk-stranded-test',
+    }
     data = response.json()
     assert data['booking_id'] == 'bk-stranded-test'
     assert data['has_stranded_records'] is True
@@ -218,9 +279,10 @@ async def test_audit_endpoint_detects_stranded_hold(test_client: AsyncClient, mo
     assert data['flight']['database_file'] == 'flight.db'
     assert data['hotel']['status'] == 'NOT_FOUND'
     assert data['hotel']['is_stranded'] is False
-    assert data['payment']['status'] == 'NOT_FOUND'
-    assert data['payment']['is_stranded'] is False
+    assert data['payment']['status'] == 'CHARGED'
+    assert data['payment']['is_stranded'] is True
     assert 'flight.db' in data['summary']
+    assert 'payment.db' in data['summary']
 
 
 @pytest.mark.asyncio
@@ -232,12 +294,12 @@ async def test_audit_endpoint_consistent_state(test_client: AsyncClient, monkeyp
 
     async def mock_get(self, url, *args, **kwargs):
         url_str = str(url)
-        if '8001' in url_str:
+        if '8001/reservations/bk-clean-test' in url_str:
             return httpx.Response(
                 status_code=200,
                 json={'booking_id': 'bk-clean-test', 'status': 'CANCELLED'},
             )
-        elif '8002' in url_str or '8003' in url_str:
+        elif '8002/reservations/bk-clean-test' in url_str or '8003/payment/bk-clean-test' in url_str:
             return httpx.Response(status_code=404, json={'detail': 'Not found'})
         return await original_get(self, url, *args, **kwargs)
 

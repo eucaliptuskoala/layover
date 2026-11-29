@@ -85,7 +85,7 @@ inside `ui/` and restart Vite.
 | `VITE_TEMPORAL_NAMESPACE` | `layover`               | Namespace used for the pre-result inspection link.                                                    |
 
 For a known Temporal run, the gateway's `temporal_ui_url` takes precedence. Only HTTP(S) URLs
-without embedded credentials are allowed. Naive runs never show a Temporal link, even if an
+without embedded credentials are allowed. Vanilla runs never show a Temporal link, even if an
 unexpected URL appears in a response. Opening a result URL without saved engine context does
 not infer a workflow link from the booking ID alone.
 
@@ -106,14 +106,14 @@ application; the gateway's existing permissive CORS and lack of authentication a
 - `CONFIRMED`, `COMPENSATED`, and `FAILED` are business outcomes, even when HTTP status is 200.
   Unknown statuses are displayed without assuming success.
 - `COMPENSATED` does not guarantee every rollback succeeded. The UI flags completed actions
-  whose matching compensation was not reported. Naive reports `FAILED` for rollback failure or
+  whose matching compensation was not reported. Vanilla reports `FAILED` for rollback failure or
   uncertain service outcomes; the existing Temporal workflow can still return `COMPENSATED`
   after a failed rollback. The services reject cancellation after reservation confirmation.
 - There is **no live activity stream, booking lookup, or cancellation endpoint**. While pending,
   the UI shows an indeterminate wait, not invented progress or per-step timings. Displayed request
   duration is measured in the browser, not the workflow's execution duration.
 - Timeouts, disconnections, HTTP 5xx, and malformed booking responses have **unknown outcomes**.
-  Temporal workflows may still run. A naive Saga may still run or may have stopped; it has no
+  Temporal workflows may still run. A vanilla Saga may still run or may have stopped; it has no
   automatic recovery after a gateway crash, and service state may need manual reconciliation.
   The app never automatically retries a booking.
   Known HTTP validation/permission rejections are shown separately.

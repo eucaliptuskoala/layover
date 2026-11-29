@@ -3,19 +3,24 @@ Data contracts and DTO schemas for Temporal Saga activities and workflow.
 """
 
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+
+BOOKING_ID_REGEX = r'^[A-Za-z0-9_-]{1,128}$'
 
 
 class BookingWorkflowInput(BaseModel):
     """Input payload to start a travel booking workflow."""
 
-    booking_id: str = Field(description='Global correlation ID for the booking')
-    customer_id: str = Field(description='Customer identifier')
-    flight_number: str = Field(description='Flight identifier')
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    booking_id: str = Field(pattern=BOOKING_ID_REGEX, description='Global correlation ID for the booking')
+    customer_id: str = Field(min_length=1, description='Customer identifier')
+    flight_number: str = Field(min_length=1, description='Flight identifier')
     flight_price: float = Field(description='Price for flight reservation')
-    hotel_name: str = Field(description='Hotel name')
+    hotel_name: str = Field(min_length=1, description='Hotel name')
     hotel_price: float = Field(description='Price for hotel room reservation')
-    delay_seconds: float = Field(default=0.0, description='Artificial pause between steps')
+    delay_seconds: float = Field(default=0.0, ge=0.0, description='Artificial pause between steps')
 
     @property
     def total_amount(self) -> float:
@@ -32,6 +37,8 @@ class FlightReservationRequest(BaseModel):
 class FlightCancellationRequest(BaseModel):
     booking_id: str
     reason: str = 'Booking cancelled due to subsequent workflow failure'
+    force: bool = False
+    ignore_missing: bool = False
 
 
 class FlightConfirmationRequest(BaseModel):
@@ -56,6 +63,8 @@ class HotelReservationRequest(BaseModel):
 class HotelCancellationRequest(BaseModel):
     booking_id: str
     reason: str = 'Booking cancelled due to subsequent workflow failure'
+    force: bool = False
+    ignore_missing: bool = False
 
 
 class HotelConfirmationRequest(BaseModel):
@@ -79,6 +88,7 @@ class PaymentChargeRequest(BaseModel):
 class PaymentRefundRequest(BaseModel):
     booking_id: str
     reason: str = 'Booking cancelled due to subsequent workflow failure'
+    ignore_missing: bool = False
 
 
 class PaymentResponse(BaseModel):

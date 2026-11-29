@@ -2,14 +2,11 @@
 
 ## Introduction
 
-> Designed, implemented, and verified an autonomous Vanilla In-Memory Saga Orchestrator (`orchestrators/naive/`) as the baseline counterpart to Temporal for **Software Engineering (LO1)**. Built with pure application-level LIFO rollbacks in process memory, isolated on port `8004`, and integrated into the Gateway via the Strategy Pattern to empirically demonstrate volatile state loss during partial failure.
+> Designed, implemented, and verified an autonomous Vanilla In-Memory Saga Orchestrator (`orchestrators/vanilla/`) as the baseline counterpart to Temporal for **Software Engineering (LO1)**. Built with pure application-level LIFO rollbacks in process memory, isolated on port `8004`, and integrated into the Gateway via the Strategy Pattern to empirically demonstrate volatile state loss during partial failure.
 
 ---
 
 ## Context and the Problem
-
-> [!NOTE] Note on Terminology
-> Throughout the codebase and Docker service configuration, this implementation is labelled `naive` (e.g. directory `orchestrators/naive/`, container `layover-naive`, and strategy parameter `'naive'`) following the standard Computer Science convention for baseline reference models (analogous to *Naive Bayes*). From an architectural perspective, this represents a production-grade **Vanilla In-Memory Saga Orchestrator (Ad-Hoc Saga Coordinator)** built with pure Python without external workflow engine dependencies.
 
 In distributed microservice architectures with true database-per-service isolation, multi-service transactions cannot rely on two-phase commits (2PC) or ACID database locks. The industry-standard approach is the **Saga Pattern**: executing sequential forward steps and triggering compensating rollbacks if any downstream step fails.
 
@@ -34,7 +31,7 @@ To prove this hypothesis for **Software Engineering (LO1)**, I built a dedicated
 
 ## Systems Thinking: How It Fits the Project
 
-Rather than burying the vanilla coordinator inside the API Gateway as an internal library, I architected `orchestrators/naive/` as an **autonomous microservice**:
+Rather than burying the vanilla coordinator inside the API Gateway as an internal library, I architected `orchestrators/vanilla/` as an **autonomous microservice**:
 
 ```mermaid
 flowchart TD
@@ -62,7 +59,7 @@ flowchart TD
 
 ### Key Architectural Decisions
 
-1. **Symmetric Failure Domain:** By deploying the Vanilla Orchestrator in its own Docker container (`layover-naive` on port `8004`), it can be stopped or killed (`docker kill layover-naive`) independently without taking down the API Gateway or the Web UI.
+1. **Symmetric Failure Domain:** By deploying the Vanilla Orchestrator in its own Docker container (`layover-vanilla` on port `8004`), it can be stopped or killed (`docker kill layover-vanilla`) independently without taking down the API Gateway or the Web UI.
 2. **Stateless Gateway Facade:** The Gateway remains 100% stateless, selecting between Temporal and Vanilla at runtime via the **Strategy Pattern** (`SagaOrchestratorStrategy`).
 3. **Identical API Contracts:** Both orchestrators consume the exact same microservice REST contracts (`/reserve`, `/confirm`, `/cancel`, `/charge`, `/refund`) and return unified `BookingResponse` payloads to the client.
 
@@ -121,34 +118,34 @@ while compensations:
 I exposed the coordinator via a lightweight FastAPI application:
 
 * `GET /health` — Provides healthcheck telemetry for Docker Compose orchestration.
-* `POST /book` — Accepts `NaiveSagaInput`, executes the pipeline in memory, and returns `NaiveSagaResult`.
+* `POST /book` — Accepts `VanillaSagaInput`, executes the pipeline in memory, and returns `VanillaSagaResult`.
 
 ```python
-@app.post('/book', response_model=NaiveSagaResult)
-async def execute_booking(request: NaiveSagaInput) -> NaiveSagaResult:
-    coordinator = NaiveSagaCoordinator()
+@app.post('/book', response_model=VanillaSagaResult)
+async def execute_booking(request: VanillaSagaInput) -> VanillaSagaResult:
+    coordinator = VanillaSagaCoordinator()
     return await coordinator.execute(request.model_dump())
 ```
 
 ### 3 Strategy Pattern Integration in API Gateway
 
-In `gateway/dispatcher.py`, the Gateway dispatches requests over HTTP to `http://naive-orchestrator:8004/book`:
+In `gateway/dispatcher.py`, the Gateway dispatches requests over HTTP to `http://vanilla-orchestrator:8004/book`:
 
 ```python
-class NaiveSagaStrategy(SagaOrchestratorStrategy):
-    """External in-memory baseline: killing layover-naive destroys its volatile compensation stack."""
+class VanillaSagaStrategy(SagaOrchestratorStrategy):
+    """External in-memory baseline: killing layover-vanilla destroys its volatile compensation stack."""
 
     async def execute(self, request: BookingRequest, payload: dict[str, Any]) -> BookingResponse:
         booking_id = payload['booking_id']
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
-                resp = await client.post(f'{NAIVE_ORCHESTRATOR_URL}/book', json=payload)
+                resp = await client.post(f'{VANILLA_ORCHESTRATOR_URL}/book', json=payload)
                 resp.raise_for_status()
                 result_data = resp.json()
 
             return BookingResponse(
                 booking_id=booking_id,
-                orchestrator='naive',
+                orchestrator='vanilla',
                 scenario=request.scenario.value,
                 status=result_data['status'],
                 total_amount=result_data['total_amount'],
@@ -167,22 +164,22 @@ class NaiveSagaStrategy(SagaOrchestratorStrategy):
 I validated the Vanilla Orchestrator using `pytest` and `httpx.MockTransport`, asserting forward execution order, LIFO rollback order, and error handling across 18 distinct test cases:
 
 ```bash
-uv run --project orchestrators/naive pytest orchestrators/naive/tests -v
+uv run --project orchestrators/vanilla pytest orchestrators/vanilla/tests -v
 ```
 
 ```text
-orchestrators/naive/tests/test_api.py::test_health_check_returns_ok PASSED
-orchestrators/naive/tests/test_api.py::test_booking_endpoint_validates_payload PASSED
-orchestrators/naive/tests/test_naive_saga.py::test_happy_path_preserves_forward_order_and_service_payloads PASSED
-orchestrators/naive/tests/test_naive_saga.py::test_hotel_422_reaches_service_with_negative_price_and_only_cancels_flight PASSED
-orchestrators/naive/tests/test_naive_saga.py::test_payment_400_cancels_hotel_then_flight_without_refund PASSED
-orchestrators/naive/tests/test_naive_saga.py::test_confirmation_rejection_refunds_payment_before_cancelling_reservations PASSED
-orchestrators/naive/tests/test_naive_saga.py::test_rollback_continues_after_a_failed_compensation[refund_payment] PASSED
-orchestrators/naive/tests/test_naive_saga.py::test_rollback_continues_after_a_failed_compensation[cancel_hotel] PASSED
-orchestrators/naive/tests/test_naive_saga.py::test_rollback_continues_after_a_failed_compensation[cancel_flight] PASSED
-orchestrators/naive/tests/test_naive_saga.py::test_hotel_confirmation_failure_reports_uncancellable_confirmed_flight PASSED
-orchestrators/naive/tests/test_naive_saga.py::test_uncertain_payment_outcome_never_claims_complete_rollback[timeout] PASSED
-orchestrators/naive/tests/test_naive_saga.py::test_concurrent_runs_on_one_coordinator_have_separate_stacks PASSED
+orchestrators/vanilla/tests/test_api.py::test_health_check_returns_ok PASSED
+orchestrators/vanilla/tests/test_api.py::test_booking_endpoint_validates_payload PASSED
+orchestrators/vanilla/tests/test_vanilla_saga.py::test_happy_path_preserves_forward_order_and_service_payloads PASSED
+orchestrators/vanilla/tests/test_vanilla_saga.py::test_hotel_422_reaches_service_with_negative_price_and_only_cancels_flight PASSED
+orchestrators/vanilla/tests/test_vanilla_saga.py::test_payment_400_cancels_hotel_then_flight_without_refund PASSED
+orchestrators/vanilla/tests/test_vanilla_saga.py::test_confirmation_rejection_refunds_payment_before_cancelling_reservations PASSED
+orchestrators/vanilla/tests/test_vanilla_saga.py::test_rollback_continues_after_a_failed_compensation[refund_payment] PASSED
+orchestrators/vanilla/tests/test_vanilla_saga.py::test_rollback_continues_after_a_failed_compensation[cancel_hotel] PASSED
+orchestrators/vanilla/tests/test_vanilla_saga.py::test_rollback_continues_after_a_failed_compensation[cancel_flight] PASSED
+orchestrators/vanilla/tests/test_vanilla_saga.py::test_hotel_confirmation_failure_reports_uncancellable_confirmed_flight PASSED
+orchestrators/vanilla/tests/test_vanilla_saga.py::test_uncertain_payment_outcome_never_claims_complete_rollback[timeout] PASSED
+orchestrators/vanilla/tests/test_vanilla_saga.py::test_concurrent_runs_on_one_coordinator_have_separate_stacks PASSED
 
 ============================== 18 passed in 0.12s ==============================
 ```
@@ -212,7 +209,7 @@ sequenceDiagram
 
     rect rgb(254, 243, 199)
         Note over Vanilla: Phase 2: 4-Second In-Flight Latency Window
-        Note over Vanilla: [CRASH] docker kill layover-naive (SIGKILL)
+        Note over Vanilla: [CRASH] docker kill layover-vanilla (SIGKILL)
         deactivate Vanilla
     end
 
@@ -231,7 +228,7 @@ During the `SLOW_DEMO` scenario (4-second pause between steps):
 2. The orchestrator container is killed mid-transaction:
 
    ```bash
-   docker kill layover-naive
+   docker kill layover-vanilla
    ```
 
 3. Database inspection reveals the catastrophic failure mode:
@@ -241,7 +238,7 @@ During the `SLOW_DEMO` scenario (4-second pause between steps):
    # Output: bk-8e80d7a9|RESERVED
    ```
 
-4. When `docker start layover-naive` restarts the container, the memory is completely clean. The system has **no record of the booking**, and the flight seat remains locked indefinitely. This provides concrete evidence supporting the research hypothesis.
+4. When `docker start layover-vanilla` restarts the container, the memory is completely clean. The system has **no record of the booking**, and the flight seat remains locked indefinitely. This provides concrete evidence supporting the research hypothesis.
 
 ---
 

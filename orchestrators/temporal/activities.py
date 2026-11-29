@@ -74,16 +74,25 @@ async def reserve_flight_activity(request: FlightReservationRequest) -> FlightRe
 
 @activity.defn
 async def cancel_flight_activity(request: FlightCancellationRequest) -> FlightResponse:
-    """Compensating action: Cancels a reserved flight."""
+    """Compensating action: Cancels a reserved or confirmed flight."""
     url = f'{get_flight_url()}/cancel'
     async with httpx.AsyncClient(timeout=10.0) as client:
         try:
-            response = await client.post(url, json=request.model_dump())
+            response = await client.post(url, json=request.model_dump(exclude={'ignore_missing'}))
         except httpx.RequestError as exc:
             raise ApplicationError(f'Flight cancel unreachable: {exc}', non_retryable=False)
 
     if response.status_code == 200:
         return FlightResponse(**response.json())
+
+    if response.status_code == 404 and request.ignore_missing:
+        return FlightResponse(
+            booking_id=request.booking_id,
+            customer_id='',
+            flight_number='',
+            price=0.0,
+            status='NOT_FOUND',
+        )
 
     check_service_response(response, 'Flight cancellation')
 
@@ -126,16 +135,25 @@ async def reserve_hotel_activity(request: HotelReservationRequest) -> HotelRespo
 
 @activity.defn
 async def cancel_hotel_activity(request: HotelCancellationRequest) -> HotelResponse:
-    """Compensating action: Cancels a reserved hotel room."""
+    """Compensating action: Cancels a reserved or confirmed hotel room."""
     url = f'{get_hotel_url()}/cancel'
     async with httpx.AsyncClient(timeout=10.0) as client:
         try:
-            response = await client.post(url, json=request.model_dump())
+            response = await client.post(url, json=request.model_dump(exclude={'ignore_missing'}))
         except httpx.RequestError as exc:
             raise ApplicationError(f'Hotel cancel unreachable: {exc}', non_retryable=False)
 
     if response.status_code == 200:
         return HotelResponse(**response.json())
+
+    if response.status_code == 404 and request.ignore_missing:
+        return HotelResponse(
+            booking_id=request.booking_id,
+            customer_id='',
+            hotel_name='',
+            price=0.0,
+            status='NOT_FOUND',
+        )
 
     check_service_response(response, 'Hotel cancellation')
 
@@ -182,11 +200,20 @@ async def refund_payment_activity(request: PaymentRefundRequest) -> PaymentRespo
     url = f'{get_payment_url()}/refund'
     async with httpx.AsyncClient(timeout=10.0) as client:
         try:
-            response = await client.post(url, json=request.model_dump())
+            response = await client.post(url, json=request.model_dump(exclude={'ignore_missing'}))
         except httpx.RequestError as exc:
             raise ApplicationError(f'Payment refund unreachable: {exc}', non_retryable=False)
 
     if response.status_code == 200:
         return PaymentResponse(**response.json())
+
+    if response.status_code == 404 and request.ignore_missing:
+        return PaymentResponse(
+            payment_id='',
+            booking_id=request.booking_id,
+            customer_id='',
+            amount=0.0,
+            status='NOT_FOUND',
+        )
 
     check_service_response(response, 'Payment refund')

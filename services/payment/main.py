@@ -4,11 +4,16 @@ Exposes REST API endpoints for customer charges and compensating refunds.
 """
 
 from contextlib import asynccontextmanager
-from typing import List
-from fastapi import FastAPI, HTTPException, Response, status
+import math
+from typing import Annotated, Any, List
+from fastapi import FastAPI, HTTPException, Path, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from database import db_instance
 from metrics import generate_prometheus_metrics
 from models import (
+    BOOKING_ID_REGEX,
     AccountResponse,
     PaymentChargeRequest,
     PaymentChargeResponse,
@@ -37,6 +42,24 @@ app = FastAPI(
     version='0.1.0',
     lifespan=lifespan,
 )
+
+
+def _sanitize_non_finite(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _sanitize_non_finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_non_finite(v) for v in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={'detail': jsonable_encoder(_sanitize_non_finite(exc.errors()))},
+    )
 
 
 @app.get('/health')
@@ -103,7 +126,7 @@ async def get_account(customer_id: str):
     response_model=PaymentChargeResponse,
     status_code=status.HTTP_200_OK,
 )
-async def get_payment(booking_id: str):
+async def get_payment(booking_id: Annotated[str, Path(pattern=BOOKING_ID_REGEX)]):
     try:
         return await payment_service_instance.get_payment(booking_id)
     except PaymentNotFoundError as exc:

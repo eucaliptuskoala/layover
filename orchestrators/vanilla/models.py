@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class NaiveSagaInput(BaseModel):
+class VanillaSagaInput(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
     booking_id: str = Field(min_length=1)
@@ -22,7 +22,7 @@ class NaiveSagaInput(BaseModel):
         return round(self.flight_price + self.hotel_price, 2)
 
 
-class NaiveSagaResult(BaseModel):
+class VanillaSagaResult(BaseModel):
     booking_id: str
     status: Literal['CONFIRMED', 'COMPENSATED', 'FAILED']
     total_amount: float

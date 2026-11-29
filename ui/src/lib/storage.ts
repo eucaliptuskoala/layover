@@ -45,7 +45,7 @@ export function readRun(): BookingRun | null {
       !isRecord(value.request) ||
       typeof value.request.booking_id !== 'string' ||
       !value.request.booking_id ||
-      !['temporal', 'naive'].includes(String(value.request.orchestrator)) ||
+      !['temporal', 'vanilla'].includes(String(value.request.orchestrator)) ||
       !isScenarioKey(value.request.scenario) ||
       !isScenario(value.scenario) ||
       typeof value.startedAt !== 'number' ||
@@ -59,7 +59,7 @@ export function readRun(): BookingRun | null {
         ...value,
         phase: 'unknown',
         message:
-          value.request.orchestrator === 'naive'
+          value.request.orchestrator === 'vanilla'
             ? 'This page was refreshed before a result was saved. The in-memory Saga may still be running or may have stopped. ' +
               'It does not recover automatically after a gateway crash. Service state may need manual reconciliation; ' +
               'this booking has not been resubmitted.'

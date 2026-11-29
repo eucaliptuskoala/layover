@@ -1,5 +1,5 @@
 export type ScenarioKey = 'happy_path' | 'fail_payment' | 'fail_hotel' | 'slow_demo' | 'custom';
-export type Orchestrator = 'temporal' | 'naive';
+export type Orchestrator = 'temporal' | 'vanilla';
 
 export interface Scenario {
   key: string;

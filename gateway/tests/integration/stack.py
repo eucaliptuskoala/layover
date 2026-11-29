@@ -54,8 +54,12 @@ class LiveStack:
         self.with_temporal = temporal
         self.with_barrier = barrier
         self.processes: dict[str, OwnedProcess] = {}
-        self.ports = {name: free_port() for name in ['flight', 'hotel', 'payment', 'gateway', 'temporal', 'barrier']}
+        self.ports = {
+            name: free_port()
+            for name in ['flight', 'hotel', 'payment', 'vanilla', 'gateway', 'temporal', 'barrier']
+        }
         self.urls = {name: f'http://127.0.0.1:{self.ports[name]}' for name in ['flight', 'hotel', 'payment']}
+        self.vanilla_url = f'http://127.0.0.1:{self.ports["vanilla"]}'
         self.gateway_url = f'http://127.0.0.1:{self.ports["gateway"]}'
         self.barrier_url = f'http://127.0.0.1:{self.ports["barrier"]}'
         self.temporal_client = None
@@ -70,6 +74,7 @@ class LiveStack:
             'TEMPORAL_NAMESPACE': self.namespace,
             'TEMPORAL_TASK_QUEUE': self.task_queue,
             'TEMPORAL_WEB_UI': f'http://127.0.0.1:{free_port()}',
+            'VANILLA_ORCHESTRATOR_URL': self.vanilla_url,
             **{f'{name.upper()}_SERVICE_URL': url for name, url in self.urls.items()},
         }
 
@@ -139,6 +144,14 @@ class LiveStack:
         project = 'orchestrators/temporal'
         self.spawn('worker', [str(python_executable(project)), 'worker.py'], project=project)
 
+    async def start_vanilla(self):
+        project = 'orchestrators/vanilla'
+        self.spawn('vanilla', [
+            str(python_executable(project)), '-m', 'uvicorn', 'main:app',
+            '--host', '127.0.0.1', '--port', str(self.ports['vanilla']), '--log-level', 'warning',
+        ], project=project)
+        await self.wait_http('vanilla', f'{self.vanilla_url}/health')
+
     async def start_gateway(self):
         project = 'gateway'
         self.spawn('gateway', [
@@ -165,6 +178,7 @@ class LiveStack:
             await self.wait_http('barrier', f'{self.barrier_url}/health')
             self.environment['PAYMENT_SERVICE_URL'] = self.barrier_url
 
+        await self.start_vanilla()
         if self.with_temporal:
             await self.start_temporal()
             self.start_worker()

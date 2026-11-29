@@ -5,7 +5,7 @@
     {
       "id": 1,
       "title": "Memory Footprint (RSS in MB) per Service",
-      "description": "Compares real-time resident memory of the in-memory naive coordinator (~24MB) vs Temporal worker and microservices.",
+      "description": "Compares real-time resident memory of the in-memory vanilla coordinator (~24MB) vs Temporal worker and microservices.",
       "type": "bargauge",
       "gridPos": {
         "h": 8,

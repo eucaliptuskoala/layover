@@ -1,5 +1,5 @@
 """
-Prometheus metrics telemetry collector for Layover Naive Orchestrator.
+Prometheus metrics telemetry collector for Layover Vanilla Orchestrator.
 Calculates process RSS memory, CPU time, and uptime without third-party dependencies.
 """
 
@@ -11,7 +11,7 @@ import time
 _START_TIME = time.time()
 
 
-def generate_prometheus_metrics(service_name: str = 'layover-naive') -> str:
+def generate_prometheus_metrics(service_name: str = 'layover-vanilla') -> str:
     """Generates Prometheus-formatted text metrics for process memory, CPU, and uptime."""
     rss_bytes = 0
 

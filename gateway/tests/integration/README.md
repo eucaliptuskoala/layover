@@ -13,6 +13,7 @@ Install the Temporal CLI and sync the independent projects from the repository r
 uv sync --directory services/flight
 uv sync --directory services/hotel
 uv sync --directory services/payment
+uv sync --directory orchestrators/vanilla
 uv sync --directory orchestrators/temporal
 uv sync --directory gateway
 ```
@@ -42,15 +43,15 @@ then verifies flight and hotel are `RESERVED`, payment is absent, and the balanc
 
 The test kills only the `Popen` process that it started:
 
-- **Naive:** `SIGKILL` the gateway, restart it without resubmitting the booking, then release
-  the proxy. The lost compensation stack has no owner; both holds remain `RESERVED`.
+- **Vanilla:** `SIGKILL` the vanilla orchestrator, restart it without resubmitting the booking, then
+  release the proxy. The lost compensation stack has no owner; both holds remain `RESERVED`.
 - **Temporal:** `SIGKILL` the worker, restart it, and release the proxy. The server stays alive.
   An activity retry receives the real payment `400`, then the workflow cancels hotel followed
   by flight. Both holds become `CANCELLED`.
 
 After release, the proxy confirms Payment's actual rejection. The test checks final state through
 the owning service APIs and emits JSON containing the booking ID, killed process/PID, checkpoint,
-before/after states, and Temporal history-event count. The naive assertion proves no automatic
+before/after states, and Temporal history-event count. The vanilla assertion proves no automatic
 recovery after restart; it does not claim the holds can never be cancelled manually.
 
 ## Limits
@@ -61,6 +62,6 @@ Readiness polling is only for startup; it does not choose the crash instant.
 
 Temporal's dev-server history is in memory by default. This experiment keeps that server alive
 and demonstrates worker restart recovery, not server restart durability. Retry policies also
-differ: naive makes one attempt, while the existing Temporal workflow allows three forward and
+differ: vanilla makes one attempt, while the existing Temporal workflow allows three forward and
 five compensation attempts for retryable failures. Permanent confirmation and rollback failures
 still need service-state reconciliation in either engine.

@@ -45,7 +45,7 @@ export function ProcessingPage({
         : activeRun?.phase === 'rejected'
           ? 'Booking request rejected'
           : 'Booking outcome unknown';
-  const isNaive = activeRun?.request.orchestrator === 'naive';
+  const isVanilla = activeRun?.request.orchestrator === 'vanilla';
   const temporalUrl = getTemporalUrl(
     bookingId || '',
     response?.temporal_ui_url,
@@ -103,8 +103,8 @@ export function ProcessingPage({
           <div className="engine-badge">
             <span className="status-dot" />
             <span>
-              <b>{isNaive ? 'Vanilla' : 'Temporal'}</b>
-              <small>{isNaive ? 'in-memory saga' : 'durable saga'}</small>
+              <b>{isVanilla ? 'Vanilla' : 'Temporal'}</b>
+              <small>{isVanilla ? 'in-memory saga' : 'durable saga'}</small>
             </span>
           </div>
         </div>
@@ -187,7 +187,7 @@ export function ProcessingPage({
               </a>
             ) : (
               <p className="text-xs text-muted py-3">
-                {isNaive
+                {isVanilla
                   ? 'No durable history or automatic restart recovery is available for this in-memory run.'
                   : 'No safe Temporal workflow link is available.'}
               </p>

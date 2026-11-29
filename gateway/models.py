@@ -5,14 +5,17 @@ Shared between CLI client and future Web UI dashboard.
 
 from enum import Enum
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+
+BOOKING_ID_REGEX = r'^[A-Za-z0-9_-]{1,128}$'
 
 
 class OrchestratorType(str, Enum):
     """Orchestrator engine choices for booking execution."""
 
     TEMPORAL = 'temporal'
-    NAIVE = 'naive'  # In-memory Saga baseline with ad-hoc LIFO rollbacks
+    VANILLA = 'vanilla'  # In-memory Saga baseline with ad-hoc LIFO rollbacks
 
 
 class ScenarioType(str, Enum):
@@ -26,6 +29,8 @@ class ScenarioType(str, Enum):
 class BookingRequest(BaseModel):
     """Unified booking dispatch request."""
 
+    model_config = ConfigDict(allow_inf_nan=False)
+
     orchestrator: OrchestratorType = Field(
         default=OrchestratorType.TEMPORAL,
         description='Orchestrator engine to execute the booking',
@@ -36,6 +41,7 @@ class BookingRequest(BaseModel):
     )
     booking_id: Optional[str] = Field(
         default=None,
+        pattern=BOOKING_ID_REGEX,
         description='Optional custom booking ID (auto-generated if omitted)',
     )
     customer_id: Optional[str] = None
@@ -43,8 +49,9 @@ class BookingRequest(BaseModel):
     flight_price: Optional[float] = None
     hotel_name: Optional[str] = None
     hotel_price: Optional[float] = None
-    delay_seconds: float = Field(
-        default=0.0,
+    delay_seconds: Optional[float] = Field(
+        default=None,
+        ge=0.0,
         description='Artificial delay between saga steps (seconds) for manual chaos demo',
     )
 

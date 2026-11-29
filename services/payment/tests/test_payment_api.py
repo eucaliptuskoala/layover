@@ -131,3 +131,62 @@ async def test_refund_success_and_idempotency(client):
 async def test_get_nonexistent_payment(client):
     response = await client.get('/payment/bk-ghost')
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_concurrent_refunds_do_not_duplicate_balance(client):
+    import asyncio
+
+    await client.post(
+        '/charge',
+        json={'booking_id': 'bk-p-race-refund', 'customer_id': 'user_1', 'amount': 400.0},
+    )
+
+    responses = await asyncio.gather(
+        *[client.post('/refund', json={'booking_id': 'bk-p-race-refund'}) for _ in range(5)]
+    )
+    assert all(r.status_code == 200 for r in responses)
+
+    acct = await client.get('/account/user_1')
+    assert acct.json()['balance'] == 1000.0
+
+
+@pytest.mark.asyncio
+async def test_concurrent_charges_cannot_overdraft_balance(client):
+    import asyncio
+
+    results = await asyncio.gather(
+        client.post('/charge', json={'booking_id': 'bk-race-1', 'customer_id': 'user_1', 'amount': 700.0}),
+        client.post('/charge', json={'booking_id': 'bk-race-2', 'customer_id': 'user_1', 'amount': 700.0}),
+    )
+    statuses = sorted(r.status_code for r in results)
+    assert statuses == [201, 400]
+
+    acct = await client.get('/account/user_1')
+    assert acct.json()['balance'] == 300.0
+
+
+@pytest.mark.asyncio
+async def test_charge_conflict_on_mismatched_customer_and_failed_refund_rejected(client):
+    import aiosqlite
+
+    await client.post(
+        '/charge',
+        json={'booking_id': 'bk-cust-lock', 'customer_id': 'user_1', 'amount': 100.0},
+    )
+    mismatch = await client.post(
+        '/charge',
+        json={'booking_id': 'bk-cust-lock', 'customer_id': 'other_user', 'amount': 100.0},
+    )
+    assert mismatch.status_code == 409
+
+    async with aiosqlite.connect(db_instance.db_path) as db:
+        await db.execute(
+            "INSERT INTO payments (payment_id, booking_id, customer_id, amount, status) VALUES ('pay-fail', 'bk-failed', 'user_1', 50.0, 'FAILED')"
+        )
+        await db.commit()
+
+    refund_failed = await client.post('/refund', json={'booking_id': 'bk-failed'})
+    assert refund_failed.status_code == 409
+    acct = await client.get('/account/user_1')
+    assert acct.json()['balance'] == 900.0

@@ -93,7 +93,7 @@ export function getBookingError(
   return {
     kind: 'unknown',
     message:
-      orchestrator === 'naive'
+      orchestrator === 'vanilla'
         ? 'The gateway did not return a usable result. The in-memory Saga may still be running or may have stopped. ' +
           'It does not recover automatically after a gateway crash. Service state may need manual reconciliation; ' +
           'this booking has not been retried.'

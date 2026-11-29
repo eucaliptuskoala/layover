@@ -6,13 +6,13 @@ import json
 import httpx
 import pytest
 
-from layover_naive.coordinator import NaiveSagaCoordinator
+from layover_vanilla.coordinator import VanillaSagaCoordinator
 
 
 @pytest.fixture
 def booking_payload():
     return {
-        'booking_id': 'bk-naive-test',
+        'booking_id': 'bk-vanilla-test',
         'customer_id': 'user_1',
         'flight_number': 'LH-204',
         'flight_price': 250.0,
@@ -37,7 +37,7 @@ def acknowledge(request: httpx.Request) -> httpx.Response:
 
 async def execute_with_handler(payload, handler):
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        return await NaiveSagaCoordinator(client=client).execute(payload)
+        return await VanillaSagaCoordinator(client=client).execute(payload)
 
 
 async def test_happy_path_preserves_forward_order_and_service_payloads(booking_payload):
@@ -65,17 +65,17 @@ async def test_happy_path_preserves_forward_order_and_service_payloads(booking_p
         'http://localhost:8002/confirm',
     ]
     assert calls[0][1] == {
-        'booking_id': 'bk-naive-test', 'customer_id': 'user_1',
+        'booking_id': 'bk-vanilla-test', 'customer_id': 'user_1',
         'flight_number': 'LH-204', 'price': 250.0,
     }
     assert calls[1][1] == {
-        'booking_id': 'bk-naive-test', 'customer_id': 'user_1',
+        'booking_id': 'bk-vanilla-test', 'customer_id': 'user_1',
         'hotel_name': 'Grand Palace Hotel', 'price': 150.0,
     }
     assert calls[2][1] == {
-        'booking_id': 'bk-naive-test', 'customer_id': 'user_1', 'amount': 400.0,
+        'booking_id': 'bk-vanilla-test', 'customer_id': 'user_1', 'amount': 400.0,
     }
-    assert calls[3][1] == calls[4][1] == {'booking_id': 'bk-naive-test'}
+    assert calls[3][1] == calls[4][1] == {'booking_id': 'bk-vanilla-test'}
 
 
 async def test_hotel_422_reaches_service_with_negative_price_and_only_cancels_flight(booking_payload):
@@ -261,7 +261,7 @@ async def test_concurrent_runs_on_one_coordinator_have_separate_stacks(booking_p
         return acknowledge(request)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        coordinator = NaiveSagaCoordinator(client=client)
+        coordinator = VanillaSagaCoordinator(client=client)
         first, second = await asyncio.wait_for(asyncio.gather(
             coordinator.execute({**booking_payload, 'booking_id': 'bk-first'}),
             coordinator.execute({**booking_payload, 'booking_id': 'bk-second'}),

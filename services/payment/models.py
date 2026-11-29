@@ -5,7 +5,10 @@ Defines Pydantic models for customer accounts, charges, and refunds.
 
 from enum import Enum
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+
+BOOKING_ID_REGEX = r'^[A-Za-z0-9_-]{1,128}$'
 
 
 class PaymentStatus(str, Enum):
@@ -20,8 +23,10 @@ class AccountResponse(BaseModel):
 
 
 class PaymentChargeRequest(BaseModel):
-    booking_id: str = Field(..., description='Unique global transaction / booking ID')
-    customer_id: str = Field(..., description='Customer account identifier')
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    booking_id: str = Field(..., pattern=BOOKING_ID_REGEX, description='Unique global transaction / booking ID')
+    customer_id: str = Field(..., min_length=1, description='Customer account identifier')
     amount: float = Field(..., gt=0, description='Amount to charge')
 
 
@@ -36,7 +41,9 @@ class PaymentChargeResponse(BaseModel):
 
 
 class PaymentRefundRequest(BaseModel):
-    booking_id: str
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    booking_id: str = Field(..., pattern=BOOKING_ID_REGEX)
     reason: Optional[str] = None
 
 

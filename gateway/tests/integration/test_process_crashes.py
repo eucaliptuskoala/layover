@@ -27,7 +27,7 @@ async def service_snapshot(client, stack, booking_id):
     return snapshot
 
 
-@pytest.mark.parametrize('engine', ['naive', 'temporal'])
+@pytest.mark.parametrize('engine', ['vanilla', 'temporal'])
 async def test_sigkill_after_reservations_exposes_volatile_state_loss(crash_stack, engine):
     booking_id = f'bk-crash-{engine}-{uuid.uuid4().hex}'
     async with httpx.AsyncClient(timeout=90, trust_env=False) as client:
@@ -43,12 +43,16 @@ async def test_sigkill_after_reservations_exposes_volatile_state_loss(crash_stac
             before = await service_snapshot(client, crash_stack, booking_id)
             assert before == {'flight': 'RESERVED', 'hotel': 'RESERVED', 'payment': 'ABSENT', 'balance': 1000.0}
 
-            target = 'gateway' if engine == 'naive' else 'worker'
+            target = 'vanilla' if engine == 'vanilla' else 'worker'
             killed_pid = crash_stack.kill(target)
-            if engine == 'naive':
-                with pytest.raises(httpx.RequestError):
-                    await asyncio.wait_for(booking, timeout=10)
-                await crash_stack.start_gateway()
+            if engine == 'vanilla':
+                response = await asyncio.wait_for(booking, timeout=15)
+                response.raise_for_status()
+                result = response.json()
+                assert result['status'] == 'FAILED'
+                assert result['audit'] is not None
+                assert result['audit']['has_stranded_records'] is True
+                await crash_stack.start_vanilla()
             else:
                 crash_stack.start_worker()
 
@@ -69,7 +73,7 @@ async def test_sigkill_after_reservations_exposes_volatile_state_loss(crash_stac
                 assert len(history.events) > 0
 
             after = await service_snapshot(client, crash_stack, booking_id)
-            expected_state = 'RESERVED' if engine == 'naive' else 'CANCELLED'
+            expected_state = 'RESERVED' if engine == 'vanilla' else 'CANCELLED'
             assert after == {
                 'flight': expected_state, 'hotel': expected_state, 'payment': 'ABSENT', 'balance': 1000.0,
             }

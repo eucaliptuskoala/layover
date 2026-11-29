@@ -15,7 +15,7 @@ export function BookingOutcome({
   isPlaybackActive?: boolean;
 }) {
   const response = run.phase === 'result' ? run.response : null;
-  const isNaive = run.request.orchestrator === 'naive';
+  const isVanilla = run.request.orchestrator === 'vanilla';
   const presentation = response && !isPlaybackActive
     ? getOutcome(response)
     : {
@@ -29,7 +29,7 @@ export function BookingOutcome({
             : 'OUTCOME UNKNOWN',
       note:
         run.phase === 'pending' || isPlaybackActive
-          ? isNaive
+          ? isVanilla
             ? 'Dispatching activities. In-memory rollback state exists only in RAM.'
             : 'Coordinating workflow activities via Temporal event log.'
           : run.phase === 'unknown' || run.phase === 'rejected'
@@ -76,7 +76,7 @@ export function BookingOutcome({
             <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
               <span>Execution</span>
               <b className="font-mono text-ink">
-                {isNaive ? 'Vanilla Saga (in-memory)' : 'Temporal workflow'}
+                {isVanilla ? 'Vanilla Saga (in-memory)' : 'Temporal workflow'}
               </b>
             </div>
             <div

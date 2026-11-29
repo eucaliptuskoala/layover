@@ -9,8 +9,8 @@
 ## 1. Executive Summary & Objectives
 
 In this cycle, I completed the implementation of the empirical baseline and control surface for the research experiment:
-1. **Autonomous In-Memory Saga Orchestrator (`orchestrators/naive`):** Decoupled the procedural Saga coordinator into an independent microservice listening on port `8004`, maintaining in-memory LIFO compensation stacks in process RAM.
-2. **Stateless API Gateway (`gateway`):** Integrated both Temporal and Naive orchestrators behind the Strategy Pattern on port `8000`, aggregating health checks and providing a unified client facade.
+1. **Autonomous In-Memory Saga Orchestrator (`orchestrators/vanilla`):** Decoupled the procedural Saga coordinator into an independent microservice listening on port `8004`, maintaining in-memory LIFO compensation stacks in process RAM.
+2. **Stateless API Gateway (`gateway`):** Integrated both Temporal and Vanilla orchestrators behind the Strategy Pattern on port `8000`, aggregating health checks and providing a unified client facade.
 3. **Reactive UI Dashboard (`ui`):** Implemented a single-page control dashboard in React 19 + TypeScript + Vite, enabling engineers to trigger bookings, inspect finite state machine transitions, and inject delays.
 4. **Baseline Crash Test Report:** Executed controlled failure experiments comparing business logic rejections with hard infrastructure crashes (`SIGKILL`), capturing concrete SQLite evidence of orphaned holds.
 
@@ -24,21 +24,21 @@ The distributed system now runs as a coordinated 7-container topology:
 graph TD
     Client["Client (Browser / React UI :5173)"] -->|HTTP :8000| Gateway["API Gateway (:8000)<br/>[Stateless Strategy Dispatcher]"]
 
-    Gateway -->|Strategy: Naive HTTP :8004| NaiveOrch["Naive Saga Orchestrator (:8004)<br/>[Volatile RAM Stack]"]
+    Gateway -->|Strategy: Vanilla HTTP :8004| VanillaOrch["Vanilla Saga Orchestrator (:8004)<br/>[Volatile RAM Stack]"]
     Gateway -->|Strategy: Temporal gRPC :7233| TemporalServer["Temporal Cluster (:7233 / :8233)"]
 
     TemporalServer -->|Task Queue Polling| TemporalWorker["Temporal Worker<br/>[Durable Activities]"]
 
-    NaiveOrch -->|POST /reserve| Flight["Flight Service (:8001)"]
-    NaiveOrch -->|POST /reserve| Hotel["Hotel Service (:8002)"]
-    NaiveOrch -->|POST /charge| Payment["Payment Service (:8003)"]
+    VanillaOrch -->|POST /reserve| Flight["Flight Service (:8001)"]
+    VanillaOrch -->|POST /reserve| Hotel["Hotel Service (:8002)"]
+    VanillaOrch -->|POST /charge| Payment["Payment Service (:8003)"]
 
     TemporalWorker -->|POST /reserve| Flight
     TemporalWorker -->|POST /reserve| Hotel
     TemporalWorker -->|POST /charge| Payment
 ```
 
-### 2.1 Autonomous In-Memory Saga Orchestrator (`orchestrators/naive`)
+### 2.1 Autonomous In-Memory Saga Orchestrator (`orchestrators/vanilla`)
 * **Role:** Baseline orchestrator (Version A).
 * **Port:** `8004`.
 * **State Management:** Procedural Python with in-memory LIFO rollback stack (`compensations = []`).
@@ -50,7 +50,7 @@ graph TD
 * **Port:** `8000`.
 * **Design Pattern:** Strategy Pattern (`SagaOrchestratorStrategy`).
 * **Endpoints:**
-  * `POST /api/bookings` — Routes request to either `NaiveSagaStrategy` (HTTP `:8004`) or `TemporalSagaStrategy` (gRPC `:7233`).
+  * `POST /api/bookings` — Routes request to either `VanillaSagaStrategy` (HTTP `:8004`) or `TemporalSagaStrategy` (gRPC `:7233`).
   * `GET /health` — Aggregates live health telemetry across all downstream services and orchestrators.
   * `GET /scenarios` — Returns predefined failure simulation configurations.
 
@@ -60,7 +60,7 @@ graph TD
 * **Technology:** React 19, TypeScript, Vite, Vanilla CSS.
 * **Capabilities:**
   * Scenario selector (`happy_path`, `fail_hotel`, `fail_payment`, `slow_demo`, `custom`).
-  * Orchestrator toggle (Temporal vs Naive).
+  * Orchestrator toggle (Temporal vs Vanilla).
   * Real-time service topology visualizer (`ServiceTopology.tsx`).
   * Live millisecond elapsed-time stopwatch (`useElapsed.ts`).
   * Direct deep-link to Temporal Web UI (`:8233`) for event history inspection.
@@ -92,13 +92,13 @@ This predictable window allows firing real infrastructure commands (`docker kill
   ```bash
   curl -s -X POST http://localhost:8000/api/bookings \
     -H "Content-Type: application/json" \
-    -d '{"orchestrator": "naive", "scenario": "fail_payment"}' | jq .
+    -d '{"orchestrator": "vanilla", "scenario": "fail_payment"}' | jq .
   ```
 * **Observed Outcome:**
   ```json
   {
     "booking_id": "bk-c580434b",
-    "orchestrator": "naive",
+    "orchestrator": "vanilla",
     "scenario": "fail_payment",
     "status": "FAILED",
     "total_amount": 450.0,
@@ -115,7 +115,7 @@ This predictable window allows firing real infrastructure commands (`docker kill
 
 ---
 
-### 3.3 Experiment 2: Hard Orchestrator Crash Mid-Flight (`docker kill layover-naive`)
+### 3.3 Experiment 2: Hard Orchestrator Crash Mid-Flight (`docker kill layover-vanilla`)
 
 * **Setup:** Trigger booking via `slow_demo` and terminate the orchestrator container during the 4-second delay after flight reservation.
 * **Execution:**
@@ -123,11 +123,11 @@ This predictable window allows firing real infrastructure commands (`docker kill
   # Step 1: Initiate slow demo booking in background
   curl -s -X POST http://localhost:8000/api/bookings \
     -H "Content-Type: application/json" \
-    -d '{"orchestrator": "naive", "scenario": "slow_demo"}' &
+    -d '{"orchestrator": "vanilla", "scenario": "slow_demo"}' &
 
   # Step 2: Kill container during the delay window
   sleep 2
-  docker kill layover-naive
+  docker kill layover-vanilla
   ```
 * **Observed Outcome at Gateway / Client:**
   * The HTTP connection to port `8004` is severed abruptly.
@@ -144,7 +144,7 @@ This predictable window allows firing real infrastructure commands (`docker kill
   * Output: *(Empty)*
 * **Recovery Test:**
   ```bash
-  docker start layover-naive
+  docker start layover-vanilla
   ```
   * The container restarts cleanly and passes health checks on port `8004`.
   * **Memory State:** Process memory was wiped out upon termination. The restarted orchestrator has no knowledge of `bk-8e80d7a9`.
@@ -173,7 +173,7 @@ The system is fortified by **117 automated tests** across all repositories:
 uv run --project services/flight pytest
 uv run --project services/hotel pytest
 uv run --project services/payment pytest
-uv run --project orchestrators/naive pytest
+uv run --project orchestrators/vanilla pytest
 uv run --project gateway pytest
 uv run --project orchestrators/temporal pytest
 cd ui && npm test
@@ -181,7 +181,7 @@ cd ui && npm test
 
 ```text
 Services (Flight, Hotel, Payment):  32 passed
-Naive Saga Orchestrator:           18 passed
+Vanilla Saga Orchestrator:         18 passed
 API Gateway:                       19 passed
 Temporal Saga Orchestrator:         3 passed
 React 19 Frontend (Vitest):        45 passed

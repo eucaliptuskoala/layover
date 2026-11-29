@@ -39,7 +39,7 @@ flowchart TD
     end
 
     subgraph Orchestrators ["⚙️ Orchestration Engines"]
-        Naive["<b>Vanilla Saga (:8004)</b><br/>Volatile RAM Stack (~24MB)"]
+        Vanilla["<b>Vanilla Saga (:8004)</b><br/>Volatile RAM Stack (~24MB)"]
         Temporal["<b>Temporal Cluster (:7233 / :8233)</b><br/>Durable Event History (~240MB)"]
     end
 
@@ -47,7 +47,7 @@ flowchart TD
     State --> Contracts
     Contracts -->|HTTP POST /api/bookings| API
     API --> Strategy
-    Strategy -->|HTTP POST :8004| Naive
+    Strategy -->|HTTP POST :8004| Vanilla
     Strategy -->|gRPC :7233| Temporal
     State --> Topology
 
@@ -58,7 +58,7 @@ flowchart TD
 
     class UI,State,Contracts,Topology clientNode;
     class API,Strategy gatewayNode;
-    class Naive vanillaNode;
+    class Vanilla vanillaNode;
     class Temporal temporalNode;
 
     style Frontend fill:#f8faf8,stroke:#cbd5e1,stroke-width:1.5px,stroke-dasharray: 4 4;
@@ -82,7 +82,7 @@ To guarantee seamless interoperability between TypeScript and FastAPI/Pydantic, 
 
 ```typescript
 export type ScenarioKey = 'happy_path' | 'fail_payment' | 'fail_hotel' | 'slow_demo' | 'custom';
-export type Orchestrator = 'temporal' | 'naive';
+export type Orchestrator = 'temporal' | 'vanilla';
 
 export interface BookingRequest {
   orchestrator: Orchestrator;
@@ -177,7 +177,7 @@ export function useElapsed(isRunning: boolean): number {
 }
 ```
 
-This updates a millisecond-precision stopwatch during active executions, allowing operators to visually confirm when a service delay is active and time their manual chaos commands (`docker kill layover-naive`) with complete accuracy.
+This updates a millisecond-precision stopwatch during active executions, allowing operators to visually confirm when a service delay is active and time their manual chaos commands (`docker kill layover-vanilla`) with complete accuracy.
 
 ---
 

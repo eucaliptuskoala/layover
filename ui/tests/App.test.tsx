@@ -286,10 +286,10 @@ describe('booking sandbox', () => {
     expect(scrollTo).toHaveBeenCalledTimes(scrollCount + 1);
   });
 
-  it('submits the selected naive engine and shows its labels without a Temporal link', async () => {
+  it('submits the selected vanilla engine and shows its labels without a Temporal link', async () => {
     vi.mocked(gateway.createBooking).mockResolvedValue({
       ...confirmedResponse,
-      orchestrator: 'naive',
+      orchestrator: 'vanilla',
       temporal_ui_url: null,
     });
     const button = await openCheckout();
@@ -300,7 +300,7 @@ describe('booking sandbox', () => {
     expect(await screen.findByRole('heading', { name: 'Layover confirmed' })).toBeVisible();
     expect(gateway.createBooking).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        orchestrator: 'naive',
+        orchestrator: 'vanilla',
         scenario: 'happy_path',
       }),
     );
@@ -313,7 +313,7 @@ describe('booking sandbox', () => {
     expect(screen.queryByText(/Open Temporal for the full history/)).not.toBeInTheDocument();
   });
 
-  it('keeps engine switching disabled during a naive request and preserves the submitted snapshot', async () => {
+  it('keeps engine switching disabled during a vanilla request and preserves the submitted snapshot', async () => {
     const pending = deferred<typeof confirmedResponse>();
     vi.mocked(gateway.createBooking).mockReturnValue(pending.promise);
     const button = await openCheckout();
@@ -329,7 +329,7 @@ describe('booking sandbox', () => {
     await userEvent.click(screen.getByRole('radio', { name: /Temporal/ }));
     expect(gateway.createBooking).toHaveBeenCalledTimes(1);
     expect(JSON.parse(sessionStorage.getItem('layover.ui.run.v1')!).request.orchestrator).toBe(
-      'naive',
+      'vanilla',
     );
 
     const request = vi.mocked(gateway.createBooking).mock.calls[0]![0];
@@ -337,13 +337,13 @@ describe('booking sandbox', () => {
       pending.resolve({
         ...confirmedResponse,
         booking_id: request.booking_id!,
-        orchestrator: 'naive',
+        orchestrator: 'vanilla',
       }),
     );
     await userEvent.click(screen.getByRole('radio', { name: /Temporal/ }));
     await userEvent.click(screen.getByRole('link', { name: /View last booking/ }));
     expect(screen.getByText('Vanilla')).toBeVisible();
-    // Even an unexpected Temporal URL in a naive response must not create an inspection link.
+    // Even an unexpected Temporal URL in a vanilla response must not create an inspection link.
     expect(screen.queryByRole('link', { name: /Temporal/ })).not.toBeInTheDocument();
   });
 
@@ -355,11 +355,11 @@ describe('booking sandbox', () => {
     },
     { status: 'FAILED', title: 'Booking failed', compensations: ['cancel_hotel'] },
   ])(
-    'renders naive $status using only reported compensations',
+    'renders vanilla $status using only reported compensations',
     async ({ status, title, compensations }) => {
       vi.mocked(gateway.createBooking).mockResolvedValue({
         ...confirmedResponse,
-        orchestrator: 'naive',
+        orchestrator: 'vanilla',
         temporal_ui_url: null,
         status,
         steps_completed: ['reserve_flight', 'reserve_hotel'],
@@ -382,7 +382,7 @@ describe('booking sandbox', () => {
     },
   );
 
-  it('reports a disconnected naive run without suggesting durable workflow recovery', async () => {
+  it('reports a disconnected vanilla run without suggesting durable workflow recovery', async () => {
     vi.mocked(gateway.createBooking).mockRejectedValue(new Error('Network disconnected'));
     const button = await openCheckout();
     await userEvent.click(screen.getByRole('radio', { name: /In-memory/ }));
@@ -396,14 +396,14 @@ describe('booking sandbox', () => {
     expect(gateway.createBooking).toHaveBeenCalledTimes(1);
   });
 
-  it('restores a refreshed naive run without resubmission or a misleading Temporal link', async () => {
+  it('restores a refreshed vanilla run without resubmission or a misleading Temporal link', async () => {
     saveRun({
       phase: 'pending',
-      request: { booking_id: 'bk-naive-refresh', orchestrator: 'naive', scenario: 'happy_path' },
+      request: { booking_id: 'bk-vanilla-refresh', orchestrator: 'vanilla', scenario: 'happy_path' },
       scenario: scenarios[0]!,
       startedAt: Date.now(),
     });
-    renderApp('/processing/bk-naive-refresh');
+    renderApp('/processing/bk-vanilla-refresh');
 
     expect(await screen.findByRole('heading', { name: 'Booking outcome unknown' })).toBeVisible();
     expect(screen.getByText(/does not recover automatically/)).toBeVisible();

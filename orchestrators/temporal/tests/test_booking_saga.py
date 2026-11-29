@@ -394,3 +394,255 @@ async def test_booking_saga_exhausted_compensation_failure_reports_failed(
                 assert result.compensations_executed == []
                 assert 'failed compensation(s): cancel_flight' in result.error_message
 
+
+@pytest.mark.asyncio
+async def test_booking_saga_partial_confirm_failure_force_cancels_confirmed_flight(
+    sample_booking_input: BookingWorkflowInput,
+):
+    """
+    When confirm_flight succeeds and confirm_hotel fails, BookingWorkflow must
+    refund payment, cancel hotel, and force-cancel the confirmed flight.
+    """
+    import json
+
+    cancel_payloads = []
+
+    with respx.mock(assert_all_called=False) as respx_mock:
+        respx_mock.post('http://localhost:8001/reserve').mock(
+            return_value=Response(
+                201,
+                json={
+                    'id': 1,
+                    'booking_id': sample_booking_input.booking_id,
+                    'customer_id': sample_booking_input.customer_id,
+                    'flight_number': sample_booking_input.flight_number,
+                    'price': sample_booking_input.flight_price,
+                    'status': 'RESERVED',
+                },
+            )
+        )
+        respx_mock.post('http://localhost:8002/reserve').mock(
+            return_value=Response(
+                201,
+                json={
+                    'id': 1,
+                    'booking_id': sample_booking_input.booking_id,
+                    'customer_id': sample_booking_input.customer_id,
+                    'hotel_name': sample_booking_input.hotel_name,
+                    'price': sample_booking_input.hotel_price,
+                    'status': 'RESERVED',
+                },
+            )
+        )
+        respx_mock.post('http://localhost:8003/charge').mock(
+            return_value=Response(
+                201,
+                json={
+                    'payment_id': 'pay-1',
+                    'booking_id': sample_booking_input.booking_id,
+                    'customer_id': sample_booking_input.customer_id,
+                    'amount': sample_booking_input.total_amount,
+                    'status': 'CHARGED',
+                },
+            )
+        )
+        respx_mock.post('http://localhost:8001/confirm').mock(
+            return_value=Response(
+                200,
+                json={
+                    'id': 1,
+                    'booking_id': sample_booking_input.booking_id,
+                    'customer_id': sample_booking_input.customer_id,
+                    'flight_number': sample_booking_input.flight_number,
+                    'price': sample_booking_input.flight_price,
+                    'status': 'CONFIRMED',
+                },
+            )
+        )
+        respx_mock.post('http://localhost:8002/confirm').mock(
+            return_value=Response(409, text='Hotel confirmation rejected')
+        )
+        respx_mock.post('http://localhost:8003/refund').mock(
+            return_value=Response(
+                200,
+                json={
+                    'payment_id': 'pay-1',
+                    'booking_id': sample_booking_input.booking_id,
+                    'customer_id': sample_booking_input.customer_id,
+                    'amount': sample_booking_input.total_amount,
+                    'status': 'REFUNDED',
+                },
+            )
+        )
+        respx_mock.post('http://localhost:8002/cancel').mock(
+            return_value=Response(
+                200,
+                json={
+                    'id': 1,
+                    'booking_id': sample_booking_input.booking_id,
+                    'customer_id': sample_booking_input.customer_id,
+                    'hotel_name': sample_booking_input.hotel_name,
+                    'price': sample_booking_input.hotel_price,
+                    'status': 'CANCELLED',
+                },
+            )
+        )
+
+        def flight_cancel_handler(request):
+            payload = json.loads(request.content)
+            cancel_payloads.append(payload)
+            return Response(
+                200,
+                json={
+                    'id': 1,
+                    'booking_id': sample_booking_input.booking_id,
+                    'customer_id': sample_booking_input.customer_id,
+                    'flight_number': sample_booking_input.flight_number,
+                    'price': sample_booking_input.flight_price,
+                    'status': 'CANCELLED',
+                },
+            )
+
+        respx_mock.post('http://localhost:8001/cancel').mock(side_effect=flight_cancel_handler)
+
+        async with await WorkflowEnvironment.start_time_skipping(
+            data_converter=pydantic_data_converter
+        ) as env:
+            async with Worker(
+                env.client,
+                task_queue='test-booking-queue',
+                workflows=[BookingWorkflow],
+                activities=ALL_ACTIVITIES,
+            ):
+                result = await env.client.execute_workflow(
+                    BookingWorkflow.run,
+                    sample_booking_input,
+                    id='wf-test-partial-confirm',
+                    task_queue='test-booking-queue',
+                )
+
+                assert result.status == 'COMPENSATED'
+                assert result.compensations_executed == [
+                    'refund_payment',
+                    'cancel_hotel',
+                    'cancel_flight',
+                ]
+                assert cancel_payloads == [
+                    {
+                        'booking_id': sample_booking_input.booking_id,
+                        'reason': f'Saga rollback for booking {sample_booking_input.booking_id}',
+                        'force': True,
+                    }
+                ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('charge_committed', [True, False])
+async def test_booking_saga_uncertain_payment_500_compensates_only_if_committed(
+    sample_booking_input: BookingWorkflowInput,
+    charge_committed: bool,
+):
+    """
+    When charge_payment exhausts retries with a 500 error (outcome unknown),
+    BookingWorkflow attempts refund_payment(ignore_missing=True) alongside hotel/flight cancels.
+    """
+    with respx.mock(assert_all_called=False) as respx_mock:
+        respx_mock.post('http://localhost:8001/reserve').mock(
+            return_value=Response(
+                201,
+                json={
+                    'id': 1,
+                    'booking_id': sample_booking_input.booking_id,
+                    'customer_id': sample_booking_input.customer_id,
+                    'flight_number': sample_booking_input.flight_number,
+                    'price': sample_booking_input.flight_price,
+                    'status': 'RESERVED',
+                },
+            )
+        )
+        respx_mock.post('http://localhost:8002/reserve').mock(
+            return_value=Response(
+                201,
+                json={
+                    'id': 1,
+                    'booking_id': sample_booking_input.booking_id,
+                    'customer_id': sample_booking_input.customer_id,
+                    'hotel_name': sample_booking_input.hotel_name,
+                    'price': sample_booking_input.hotel_price,
+                    'status': 'RESERVED',
+                },
+            )
+        )
+        respx_mock.post('http://localhost:8003/charge').mock(
+            return_value=Response(500, text='Response lost after DB commit')
+        )
+        refund_route = respx_mock.post('http://localhost:8003/refund').mock(
+            return_value=(
+                Response(
+                    200,
+                    json={
+                        'payment_id': 'pay-1',
+                        'booking_id': sample_booking_input.booking_id,
+                        'customer_id': sample_booking_input.customer_id,
+                        'amount': sample_booking_input.total_amount,
+                        'status': 'REFUNDED',
+                    },
+                )
+                if charge_committed
+                else Response(404, json={'detail': 'Payment not found'})
+            )
+        )
+        respx_mock.post('http://localhost:8002/cancel').mock(
+            return_value=Response(
+                200,
+                json={
+                    'id': 1,
+                    'booking_id': sample_booking_input.booking_id,
+                    'customer_id': sample_booking_input.customer_id,
+                    'hotel_name': sample_booking_input.hotel_name,
+                    'price': sample_booking_input.hotel_price,
+                    'status': 'CANCELLED',
+                },
+            )
+        )
+        respx_mock.post('http://localhost:8001/cancel').mock(
+            return_value=Response(
+                200,
+                json={
+                    'id': 1,
+                    'booking_id': sample_booking_input.booking_id,
+                    'customer_id': sample_booking_input.customer_id,
+                    'flight_number': sample_booking_input.flight_number,
+                    'price': sample_booking_input.flight_price,
+                    'status': 'CANCELLED',
+                },
+            )
+        )
+
+        async with await WorkflowEnvironment.start_time_skipping(
+            data_converter=pydantic_data_converter
+        ) as env:
+            async with Worker(
+                env.client,
+                task_queue='test-booking-queue',
+                workflows=[BookingWorkflow],
+                activities=ALL_ACTIVITIES,
+            ):
+                result = await env.client.execute_workflow(
+                    BookingWorkflow.run,
+                    sample_booking_input,
+                    id=f'wf-test-uncertain-{charge_committed}',
+                    task_queue='test-booking-queue',
+                )
+
+                assert refund_route.called
+                assert result.status == 'COMPENSATED'
+                if charge_committed:
+                    assert result.compensations_executed == [
+                        'refund_payment',
+                        'cancel_hotel',
+                        'cancel_flight',
+                    ]
+                else:
+                    assert result.compensations_executed == ['cancel_hotel', 'cancel_flight']
+

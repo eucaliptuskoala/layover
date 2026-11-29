@@ -5,7 +5,9 @@ Queries microservices via HTTP to detect stranded/orphaned holds without violati
 
 import asyncio
 import os
+import re
 from typing import Optional
+from urllib.parse import quote
 import httpx
 
 try:
@@ -17,6 +19,8 @@ except ImportError:
 FLIGHT_SERVICE_URL = os.getenv('FLIGHT_SERVICE_URL', 'http://localhost:8001').rstrip('/')
 HOTEL_SERVICE_URL = os.getenv('HOTEL_SERVICE_URL', 'http://localhost:8002').rstrip('/')
 PAYMENT_SERVICE_URL = os.getenv('PAYMENT_SERVICE_URL', 'http://localhost:8003').rstrip('/')
+
+BOOKING_ID_PATTERN = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
 
 
 async def _inspect_service(
@@ -86,27 +90,31 @@ async def audit_booking_state(
     Audits the current state of booking_id across all independent microservice databases via HTTP.
     Identifies stranded holds (e.g. RESERVED holds that were never compensated due to coordinator crashes).
     """
+    if not BOOKING_ID_PATTERN.fullmatch(booking_id):
+        raise ValueError(f'Invalid booking_id format: {booking_id!r}')
+
+    safe_booking_id = quote(booking_id, safe='')
 
     async def _run(c: httpx.AsyncClient) -> BookingAuditReport:
         flight_task = _inspect_service(
             c,
             'Flight Service',
             'flight.db',
-            f'{FLIGHT_SERVICE_URL}/reservations/{booking_id}',
+            f'{FLIGHT_SERVICE_URL}/reservations/{safe_booking_id}',
             {'RESERVED'},
         )
         hotel_task = _inspect_service(
             c,
             'Hotel Service',
             'hotel.db',
-            f'{HOTEL_SERVICE_URL}/reservations/{booking_id}',
+            f'{HOTEL_SERVICE_URL}/reservations/{safe_booking_id}',
             {'RESERVED'},
         )
         payment_task = _inspect_service(
             c,
             'Payment Service',
             'payment.db',
-            f'{PAYMENT_SERVICE_URL}/payments/{booking_id}',
+            f'{PAYMENT_SERVICE_URL}/payment/{safe_booking_id}',
             {'CHARGED'},
         )
 

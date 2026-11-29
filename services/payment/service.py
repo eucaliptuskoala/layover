@@ -38,7 +38,11 @@ class PaymentService:
         """Idempotently charges an account for a given booking."""
         existing = await self.db.get_payment(request.booking_id)
         if existing:
-            if existing['status'] == PaymentStatus.CHARGED.value and existing['amount'] == request.amount:
+            if (
+                existing['status'] == PaymentStatus.CHARGED.value
+                and existing['customer_id'] == request.customer_id
+                and existing['amount'] == request.amount
+            ):
                 return existing
             raise PaymentConflictError(
                 f'Booking {request.booking_id} already has payment status {existing["status"]}'
@@ -52,6 +56,8 @@ class PaymentService:
             )
         except ValueError as exc:
             err_msg = str(exc)
+            if 'Payment conflict' in err_msg:
+                raise PaymentConflictError(err_msg)
             if 'Insufficient funds' in err_msg:
                 raise InsufficientFundsError(err_msg)
             if 'Account not found' in err_msg:
@@ -68,6 +74,11 @@ class PaymentService:
         if existing['status'] == PaymentStatus.REFUNDED.value:
             return existing
 
+        if existing['status'] != PaymentStatus.CHARGED.value:
+            raise PaymentConflictError(
+                f'Payment for {booking_id} cannot be refunded from status {existing["status"]}'
+            )
+
         try:
             return await self.db.refund(booking_id=booking_id)
         except ValueError as exc:
@@ -75,6 +86,10 @@ class PaymentService:
             if 'already been refunded' in err_msg:
                 latest = await self.db.get_payment(booking_id)
                 return latest or {}
+            if 'Payment conflict' in err_msg:
+                raise PaymentConflictError(err_msg)
+            if 'not found' in err_msg.lower():
+                raise PaymentNotFoundError(err_msg)
             raise
 
     async def get_account(self, customer_id: str) -> Dict[str, Any]:

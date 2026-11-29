@@ -27,9 +27,9 @@ jobs:
           - name: gateway
             dir: gateway
             image: layover-gateway
-          - name: naive
-            dir: orchestrators/naive
-            image: layover-naive
+          - name: vanilla
+            dir: orchestrators/vanilla
+            image: layover-vanilla
           - name: temporal
             dir: orchestrators/temporal
             image: layover-worker

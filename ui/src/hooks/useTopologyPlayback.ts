@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import type { BookingResponse } from '../api/contracts';
+import { formatMoney } from '../lib/format';
 
 export type NodeVisualState = 'idle' | 'running' | 'ok' | 'err' | 'unwinding' | 'cancel' | 'skip';
 
@@ -38,6 +39,12 @@ const DEFAULT_LINKS: [LinkPlaybackState, LinkPlaybackState] = [
 
 const STEP_MS = 320;
 
+function extractHttpBadge(errorMessage: string | null | undefined, fallback: string): string {
+  if (!errorMessage) return fallback;
+  const match = errorMessage.match(/(?:HTTP\s+|[(])(\d{3})(?:\)|\b)/);
+  return match ? `HTTP ${match[1]}` : fallback;
+}
+
 function computePlayback(
   frame: number,
   response: BookingResponse | null,
@@ -69,41 +76,57 @@ function computePlayback(
   const hasFlightReserved = response.steps_completed.includes('reserve_flight');
   const hasHotelReserved = response.steps_completed.includes('reserve_hotel');
   const hasPaymentCharged = response.steps_completed.includes('charge_payment');
+  const hasFlightConfirmed = response.steps_completed.includes('confirm_flight');
+  const hasHotelConfirmed = response.steps_completed.includes('confirm_hotel');
   const isFlightCancelled = response.compensations_executed.includes('cancel_flight');
   const isHotelCancelled = response.compensations_executed.includes('cancel_hotel');
+  const isPaymentRefunded = response.compensations_executed.includes('refund_payment');
   const isConfirmed = response.status === 'CONFIRMED';
   const isCompensated = response.status === 'COMPENSATED';
   const isFailed = response.status === 'FAILED';
+  const formattedTotal = formatMoney(response.total_amount);
 
-  const hotelErr = !hasHotelReserved && (isCompensated || isFailed);
-  const payErr = !hasPaymentCharged && (isCompensated || isFailed);
+  const hotelErr = !hasHotelReserved && hasFlightReserved && (isCompensated || isFailed);
+  const payErr = !hasPaymentCharged && hasHotelReserved && (isCompensated || isFailed);
+  const hotelErrBadge = extractHttpBadge(response.error_message, 'REJECTED');
+  const payErrBadge = extractHttpBadge(response.error_message, isFailed ? 'ERROR' : 'DECLINED');
 
   const finalFlight: NodePlaybackState = isFlightCancelled
     ? { state: 'cancel', badge: 'CANCELLED', sub: 'seat hold released' }
-    : isConfirmed
-      ? { state: 'ok', badge: 'CONFIRMED', sub: 'seat 12A confirmed' }
+    : isConfirmed || hasFlightConfirmed
+      ? { state: 'ok', badge: 'CONFIRMED', sub: 'seat confirmed' }
       : hasFlightReserved
         ? { state: 'ok', badge: 'RESERVED', sub: 'seat held' }
-        : { state: 'idle', badge: 'unreported', sub: 'not attempted' };
+        : isFailed
+          ? { state: 'err', badge: extractHttpBadge(response.error_message, 'ERROR'), sub: 'reservation failed' }
+          : { state: 'idle', badge: 'unreported', sub: 'not attempted' };
 
   const finalHotel: NodePlaybackState = isHotelCancelled
     ? { state: 'cancel', badge: 'CANCELLED', sub: 'room hold released' }
-    : isConfirmed
+    : isConfirmed || hasHotelConfirmed
       ? { state: 'ok', badge: 'CONFIRMED', sub: 'room confirmed' }
       : hasHotelReserved
         ? { state: 'ok', badge: 'RESERVED', sub: 'room held' }
-        : isCompensated && !hasHotelReserved
-          ? { state: 'err', badge: 'HTTP 422', sub: 'overbooked · rejected' }
+        : hotelErr
+          ? { state: 'err', badge: hotelErrBadge, sub: 'reservation rejected' }
           : { state: 'skip', badge: 'SKIPPED', sub: 'not attempted' };
 
-  const finalPayment: NodePlaybackState = isConfirmed
-    ? { state: 'ok', badge: 'CHARGED', sub: '$400.00 captured' }
-    : hasPaymentCharged
-      ? { state: 'cancel', badge: 'REFUNDED', sub: '$400.00 refunded' }
-      : isCompensated && hasHotelReserved
-        ? { state: 'err', badge: 'HTTP 400', sub: 'insufficient funds' }
-        : isFailed
-          ? { state: 'err', badge: 'ERROR', sub: 'transaction halted' }
+  const finalPayment: NodePlaybackState = isPaymentRefunded
+    ? { state: 'cancel', badge: 'REFUNDED', sub: `${formattedTotal} refunded` }
+    : isConfirmed
+      ? { state: 'ok', badge: 'CHARGED', sub: `${formattedTotal} captured` }
+      : hasPaymentCharged
+        ? {
+            state: isFailed ? 'err' : 'ok',
+            badge: 'CHARGED',
+            sub: isFailed ? `${formattedTotal} captured · refund failed` : `${formattedTotal} captured`,
+          }
+        : payErr
+          ? {
+              state: 'err',
+              badge: payErrBadge,
+              sub: isCompensated ? 'payment rejected' : 'transaction halted',
+            }
           : { state: 'skip', badge: 'SKIPPED', sub: 'not attempted' };
 
   const finalLinks: [LinkPlaybackState, LinkPlaybackState] = [
@@ -167,7 +190,7 @@ function computePlayback(
         nodes: {
           flight: { state: 'ok', badge: 'RESERVED', sub: 'seat hold created' },
           hotel: hotelErr
-            ? { state: 'err', badge: 'HTTP 422', sub: 'overbooked · rejected' }
+            ? { state: 'err', badge: hotelErrBadge, sub: 'reservation rejected' }
             : { state: 'ok', badge: 'RESERVED', sub: 'room hold created' },
           payment: !hotelErr
             ? { state: 'running', badge: 'running', sub: 'POST /charge' }
@@ -185,7 +208,7 @@ function computePlayback(
         return {
           nodes: {
             flight: { state: 'unwinding', badge: 'unwinding', sub: 'POST /cancel' },
-            hotel: { state: 'err', badge: 'HTTP 422', sub: 'overbooked · rejected' },
+            hotel: { state: 'err', badge: hotelErrBadge, sub: 'reservation rejected' },
             payment: { state: 'skip', badge: 'SKIPPED', sub: 'not attempted' },
           },
           links: [
@@ -201,7 +224,7 @@ function computePlayback(
           nodes: {
             flight: { state: 'ok', badge: 'RESERVED', sub: 'seat hold created' },
             hotel: { state: 'unwinding', badge: 'unwinding', sub: 'POST /cancel' },
-            payment: { state: 'err', badge: 'HTTP 400', sub: 'insufficient funds' },
+            payment: { state: 'err', badge: payErrBadge, sub: 'payment rejected' },
           },
           links: [
             { isLive: false, isReverse: false },
@@ -229,7 +252,7 @@ function computePlayback(
         return {
           nodes: {
             flight: { state: 'cancel', badge: 'CANCELLED', sub: 'seat hold released' },
-            hotel: { state: 'err', badge: 'HTTP 422', sub: 'overbooked · rejected' },
+            hotel: { state: 'err', badge: hotelErrBadge, sub: 'reservation rejected' },
             payment: { state: 'skip', badge: 'SKIPPED', sub: 'not attempted' },
           },
           links: [
@@ -245,7 +268,7 @@ function computePlayback(
           nodes: {
             flight: { state: 'unwinding', badge: 'unwinding', sub: 'POST /cancel' },
             hotel: { state: 'cancel', badge: 'CANCELLED', sub: 'room hold released' },
-            payment: { state: 'err', badge: 'HTTP 400', sub: 'insufficient funds' },
+            payment: { state: 'err', badge: payErrBadge, sub: 'payment rejected' },
           },
           links: [
             { isLive: false, isReverse: true },

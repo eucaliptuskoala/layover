@@ -1,5 +1,5 @@
 """
-Naive In-Memory Saga Coordinator.
+Vanilla In-Memory Saga Coordinator.
 
 Executes a single-attempt sequential HTTP Saga with an in-memory LIFO compensation stack.
 Has zero disk persistence, no restart recovery, and no direct database access.
@@ -13,9 +13,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 try:
-    from .models import NaiveSagaInput, NaiveSagaResult, ServiceAcknowledgment
+    from .models import VanillaSagaInput, VanillaSagaResult, ServiceAcknowledgment
 except ImportError:
-    from models import NaiveSagaInput, NaiveSagaResult, ServiceAcknowledgment
+    from models import VanillaSagaInput, VanillaSagaResult, ServiceAcknowledgment
 
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ class SagaActionError(Exception):
         self.outcome_unknown = outcome_unknown
 
 
-class NaiveSagaCoordinator:
+class VanillaSagaCoordinator:
     """
     In-memory Saga coordinator with ad-hoc LIFO rollbacks.
 
@@ -52,9 +52,9 @@ class NaiveSagaCoordinator:
         self.payment_url = (payment_url or os.getenv('PAYMENT_SERVICE_URL', 'http://localhost:8003')).rstrip('/')
         self.timeout = timeout
 
-    async def execute(self, payload: Dict[str, Any]) -> NaiveSagaResult:
+    async def execute(self, payload: Dict[str, Any]) -> VanillaSagaResult:
         """Entrypoint for executing a booking saga."""
-        input_data = NaiveSagaInput.model_validate(payload)
+        input_data = VanillaSagaInput.model_validate(payload)
 
         if self.client is not None:
             return await self._run_saga(input_data, self.client)
@@ -105,9 +105,9 @@ class NaiveSagaCoordinator:
 
     async def _run_saga(
         self,
-        data: NaiveSagaInput,
+        data: VanillaSagaInput,
         client: httpx.AsyncClient,
-    ) -> NaiveSagaResult:
+    ) -> VanillaSagaResult:
         """Coordinates the multi-step saga execution and LIFO rollbacks in memory."""
         steps_completed: List[str] = []
         compensations_executed: List[str] = []
@@ -181,7 +181,7 @@ class NaiveSagaCoordinator:
                 if comp is not None:
                     compensations.append(comp)
 
-            return NaiveSagaResult(
+            return VanillaSagaResult(
                 booking_id=data.booking_id,
                 status='CONFIRMED',
                 total_amount=data.total_amount,
@@ -194,7 +194,7 @@ class NaiveSagaCoordinator:
             rollback_failed = False
 
             logger.warning(
-                f'Naive Saga failed for booking_id={data.booking_id}; executing in-memory rollbacks'
+                f'Vanilla Saga failed for booking_id={data.booking_id}; executing in-memory rollbacks'
             )
 
             # LIFO rollback execution
@@ -217,7 +217,7 @@ class NaiveSagaCoordinator:
 
             is_compensated = bool(steps_completed) and not rollback_failed and not outcome_unknown
 
-            return NaiveSagaResult(
+            return VanillaSagaResult(
                 booking_id=data.booking_id,
                 status='COMPENSATED' if is_compensated else 'FAILED',
                 total_amount=data.total_amount,

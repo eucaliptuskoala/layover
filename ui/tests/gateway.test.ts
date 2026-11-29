@@ -84,8 +84,8 @@ describe('gateway client', () => {
     });
   });
 
-  it('uses naive-specific guidance for uncertain transport outcomes', () => {
-    const result = getBookingError(new AxiosError('timeout', 'ECONNABORTED'), 'naive');
+  it('uses vanilla-specific guidance for uncertain transport outcomes', () => {
+    const result = getBookingError(new AxiosError('timeout', 'ECONNABORTED'), 'vanilla');
 
     expect(result.kind).toBe('unknown');
     expect(result.message).toContain('does not recover automatically');

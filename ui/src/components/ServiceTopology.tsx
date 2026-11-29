@@ -58,7 +58,7 @@ export function ServiceTopology({
         <h2>
           Service topology{' '}
           <span>
-            Engine: {orchestrator === 'naive' ? 'Vanilla (in-memory baseline)' : 'Temporal (durable)'}
+            Engine: {orchestrator === 'vanilla' ? 'Vanilla (in-memory baseline)' : 'Temporal (durable)'}
           </span>
         </h2>
         <span className="text-[11px] text-muted">
@@ -122,7 +122,8 @@ export function ServiceTopology({
         {isPending
           ? 'Dispatching multi-service Saga transaction across independent microservices.'
           : playback && !playback.isComplete
-        }
+            ? 'Replaying reported Saga execution sequence.'
+            : 'Topology reflects the outcome reported by the gateway.'}
       </p>
     </section>
   );

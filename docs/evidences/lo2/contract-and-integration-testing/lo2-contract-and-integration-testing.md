@@ -74,10 +74,10 @@ flowchart TD
 
 * **Tier 1: Autonomous Microservices (`services/*/tests`) — 32 Tests (Pytest + httpx):**
   * Verifies SQLite table initialization, CAS state transitions (`RESERVED` $\rightarrow$ `CONFIRMED` / `CANCELLED`), idempotency guards, and isolated REST endpoints for Flight (10), Hotel (10), and Payment (12).
-* **Tier 2: Vanilla Orchestrator Baseline (`orchestrators/naive/tests`) — 18 Tests (Pytest + MockTransport):**
+* **Tier 2: Vanilla Orchestrator Baseline (`orchestrators/vanilla/tests`) — 18 Tests (Pytest + MockTransport):**
   * Verifies forward step execution order, LIFO rollback execution, partial failure rollback handling, and FastAPI lifecycle endpoints without network coupling.
 * **Tier 3: API Gateway Facade (`gateway/tests`) — 19 Tests (Pytest + MockTransport):**
-  * Validates strategy dispatching (`naive` vs. `temporal`), scenario payload construction, and parallel downstream healthcheck aggregation.
+  * Validates strategy dispatching (`vanilla` vs. `temporal`), scenario payload construction, and parallel downstream healthcheck aggregation.
 * **Tier 4: Temporal Orchestrator (`orchestrators/temporal/tests`) — 6 Tests (Pytest + temporalio):**
   * Verifies workflow deterministic execution, activity registration, automatic compensation triggering, and strict Replay Testing against real event histories.
 * **Tier 5: Frontend Dashboard UI (`ui/tests`) — 45 Tests (Vitest + Testing Library):**
@@ -142,7 +142,7 @@ To solve this without modifying production logic, I introduced an intentional pa
 #### Empirical Results: Vanilla vs. Temporal Under Crash
 
 * **Crash Trigger Applied:**
-  * *Vanilla In-Memory (`layover-naive`):* `docker kill layover-naive` issued during an active 4-second hold.
+  * *Vanilla In-Memory (`layover-vanilla`):* `docker kill layover-vanilla` issued during an active 4-second hold.
   * *Temporal Workflow (`layover-worker`):* `docker kill layover-worker` issued during an identical active hold.
 * **State Preservation During Crash:**
   * *Vanilla In-Memory:* Immediate data loss — in-memory Python rollback stack is wiped out instantaneously.
@@ -168,7 +168,7 @@ The complete 120-test test suite passes deterministically across all environment
 uv run --project services/flight pytest services/flight/tests -q
 uv run --project services/hotel pytest services/hotel/tests -q
 uv run --project services/payment pytest services/payment/tests -q
-uv run --project orchestrators/naive pytest orchestrators/naive/tests -q
+uv run --project orchestrators/vanilla pytest orchestrators/vanilla/tests -q
 uv run --project gateway pytest gateway/tests -q
 uv run --project orchestrators/temporal pytest orchestrators/temporal/tests -q
 

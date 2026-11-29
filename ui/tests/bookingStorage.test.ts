@@ -44,16 +44,16 @@ describe('sandbox persistence', () => {
     expect(readRun()).toBeNull();
   });
 
-  it('restores a pending naive request with engine-appropriate reconciliation guidance', () => {
+  it('restores a pending vanilla request with engine-appropriate reconciliation guidance', () => {
     saveRun({
       phase: 'pending',
-      request: { booking_id: 'bk-naive', orchestrator: 'naive', scenario: 'happy_path' },
+      request: { booking_id: 'bk-vanilla', orchestrator: 'vanilla', scenario: 'happy_path' },
       scenario: scenarios[0]!,
       startedAt: Date.now(),
     });
 
     const run = readRun();
-    expect(run).toMatchObject({ phase: 'unknown', request: { orchestrator: 'naive' } });
+    expect(run).toMatchObject({ phase: 'unknown', request: { orchestrator: 'vanilla' } });
     if (run?.phase !== 'unknown') throw new Error('Expected an unknown run');
     expect(run.message).toContain('does not recover automatically');
     expect(run.message).not.toContain('Temporal');

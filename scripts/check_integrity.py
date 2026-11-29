@@ -19,22 +19,28 @@ def resolve_container(service: str, prefix: str = 'layover-') -> str:
     return f'{prefix}{service}'
 
 
-def query_container_sqlite(container: str, service: str, query: str) -> List[Dict[str, Any]]:
+def query_container_sqlite(
+    container: str,
+    service: str,
+    query: str,
+    params: tuple[Any, ...] = (),
+) -> List[Dict[str, Any]]:
     '''
-    Executes a read-only query inside a Docker container using python3/sqlite3
+    Executes a read-only parameterized query inside a Docker container using python3/sqlite3
     and returns parsed JSON records.
     '''
     inline_cmd = (
-        'import sqlite3, json; '
-        f'con = sqlite3.connect(\'/app/data/{service}.db\'); '
+        'import sqlite3, json, sys; '
+        'con = sqlite3.connect(sys.argv[1]); '
         'con.row_factory = sqlite3.Row; '
-        'rows = [dict(r) for r in con.execute(\"' + query + '\")]; '
+        'rows = [dict(r) for r in con.execute(sys.argv[2], json.loads(sys.argv[3]))]; '
         'print(json.dumps(rows))'
     )
+    db_path = f'/app/data/{service}.db'
 
     try:
         result = subprocess.run(
-            ['docker', 'exec', container, 'python3', '-c', inline_cmd],
+            ['docker', 'exec', container, 'python3', '-c', inline_cmd, db_path, query, json.dumps(list(params))],
             capture_output=True,
             text=True,
             check=True,
@@ -50,23 +56,7 @@ def query_container_sqlite(container: str, service: str, query: str) -> List[Dic
 
 def get_accounts(container: str = 'layover-payment') -> List[Dict[str, Any]]:
     '''Retrieves customer balances from payment container.'''
-    inline_cmd = (
-        'import sqlite3, json; '
-        'con = sqlite3.connect(\'/app/data/payment.db\'); '
-        'con.row_factory = sqlite3.Row; '
-        'rows = [dict(r) for r in con.execute(\"SELECT customer_id, balance FROM accounts\")]; '
-        'print(json.dumps(rows))'
-    )
-    try:
-        result = subprocess.run(
-            ['docker', 'exec', container, 'python3', '-c', inline_cmd],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return json.loads(result.stdout.strip() or '[]')
-    except Exception:
-        return []
+    return query_container_sqlite(container, 'payment', 'SELECT customer_id, balance FROM accounts')
 
 
 def set_account_balance(
@@ -74,16 +64,26 @@ def set_account_balance(
     customer_id: str = 'user_1',
     container: str = 'layover-payment',
 ) -> bool:
-    '''Updates customer balance in payment container.'''
+    '''Updates customer balance in payment container using parameterized SQL.'''
     inline_cmd = (
-        'import sqlite3; '
-        'con = sqlite3.connect(\'/app/data/payment.db\'); '
-        f'con.execute(\"UPDATE accounts SET balance = {amount} WHERE customer_id = \'{customer_id}\'\"); '
+        'import sqlite3, json, sys; '
+        'con = sqlite3.connect(sys.argv[1]); '
+        'params = json.loads(sys.argv[2]); '
+        'con.execute("UPDATE accounts SET balance = ? WHERE customer_id = ?", params); '
         'con.commit()'
     )
     try:
         subprocess.run(
-            ['docker', 'exec', container, 'python3', '-c', inline_cmd],
+            [
+                'docker',
+                'exec',
+                container,
+                'python3',
+                '-c',
+                inline_cmd,
+                '/app/data/payment.db',
+                json.dumps([amount, customer_id]),
+            ],
             check=True,
             capture_output=True,
         )
@@ -167,17 +167,20 @@ def main() -> None:
     flights = query_container_sqlite(
         flight_container,
         'flight',
-        f'SELECT booking_id, flight_number, price, status, created_at FROM flight_bookings ORDER BY id DESC LIMIT {limit}',
+        'SELECT booking_id, flight_number, price, status, created_at FROM flight_bookings ORDER BY id DESC LIMIT ?',
+        (limit,),
     )
     hotels = query_container_sqlite(
         hotel_container,
         'hotel',
-        f'SELECT booking_id, hotel_name, price, status, created_at FROM hotel_bookings ORDER BY id DESC LIMIT {limit}',
+        'SELECT booking_id, hotel_name, price, status, created_at FROM hotel_bookings ORDER BY id DESC LIMIT ?',
+        (limit,),
     )
     payments = query_container_sqlite(
         payment_container,
         'payment',
-        f'SELECT booking_id, amount, status, created_at FROM payments ORDER BY id DESC LIMIT {limit}',
+        'SELECT booking_id, amount, status, created_at FROM payments ORDER BY id DESC LIMIT ?',
+        (limit,),
     )
     accounts = get_accounts(container=payment_container)
 
@@ -255,7 +258,7 @@ def main() -> None:
     if orphaned_count > 0:
         print('\n[ATTENTION: DEMO EVIDENCE READY]')
         print('  One or more ORPHANED HOLDS detected above.')
-        print('  This empirically proves process crash vulnerability in the Naive Orchestrator:')
+        print('  This empirically proves process crash vulnerability in the Vanilla Orchestrator:')
         print('  A flight seat or hotel room remained RESERVED because the in-memory rollback stack')
         print('  died with the process before compensation could be dispatched.')
     else:

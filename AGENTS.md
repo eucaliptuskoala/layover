@@ -7,7 +7,7 @@ This document defines core conventions, architectural rules, and coding preferen
 ## 1. Project Context & Architecture
 
 - **Domain:** Distributed travel booking system studying fault tolerance and workflow reliability under partial failure.
-- **Core Comparison:** Naive sequential execution vs. durable workflow orchestration via Temporal (`temporalio` Python SDK).
+- **Core Comparison:** Vanilla in-memory sequential execution vs. durable workflow orchestration via Temporal (`temporalio` Python SDK).
 - **Microservices Principle:** True **database-per-service** isolation. Each service (Flight, Hotel, Payment) owns its own SQLite database file (`flight.db`, `hotel.db`, `payment.db`). No service may directly access or mutate another service's database.
 - **Contracts:** Every service must provide both forward actions (`/reserve`, `/charge`) and compensating rollback actions (`/cancel`, `/refund`).
 

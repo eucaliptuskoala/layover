@@ -54,6 +54,7 @@ async def run_booking(args: argparse.Namespace) -> None:
         flight_price=args.flight_price,
         hotel_name=args.hotel,
         hotel_price=args.hotel_price,
+        delay_seconds=args.delay,
     )
 
     print_banner(f'Dispatching Booking via {orchestrator.value.title()} Orchestrator')
@@ -121,13 +122,13 @@ Examples:
     )
     parser.add_argument(
         '-s', '--scenario',
-        choices=['happy_path', 'fail_hotel', 'fail_payment', 'custom'],
+        choices=['happy_path', 'fail_hotel', 'fail_payment', 'slow_demo', 'custom'],
         default='happy_path',
         help='Predefined scenario to execute (default: happy_path)',
     )
     parser.add_argument(
         '-o', '--orchestrator',
-        choices=['temporal', 'naive'],
+        choices=['temporal', 'vanilla'],
         default='temporal',
         help='Orchestration coordinator to invoke (default: temporal)',
     )
@@ -137,6 +138,7 @@ Examples:
     parser.add_argument('--flight-price', type=float, help='Flight seat price')
     parser.add_argument('--hotel', help='Hotel name')
     parser.add_argument('--hotel-price', type=float, help='Hotel room price')
+    parser.add_argument('--delay', type=float, default=None, help='Artificial delay between steps (seconds)')
 
     args = parser.parse_args()
 

@@ -10,7 +10,7 @@ scrape_configs:
           - 'flight-service:8001'
           - 'hotel-service:8002'
           - 'payment-service:8003'
-          - 'naive-orchestrator:8004'
+          - 'vanilla-orchestrator:8004'
           - 'temporal-worker:8005'
 
   - job_name: 'temporal-server'

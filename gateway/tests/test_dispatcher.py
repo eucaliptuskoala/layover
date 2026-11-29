@@ -43,7 +43,7 @@ def test_registry_uses_concrete_strategies_with_an_abstract_interface():
     with pytest.raises(TypeError):
         dispatcher.SagaOrchestratorStrategy()
     assert isinstance(dispatcher.STRATEGIES[OrchestratorType.TEMPORAL], dispatcher.TemporalSagaStrategy)
-    assert isinstance(dispatcher.STRATEGIES[OrchestratorType.NAIVE], dispatcher.NaiveSagaStrategy)
+    assert isinstance(dispatcher.STRATEGIES[OrchestratorType.VANILLA], dispatcher.VanillaSagaStrategy)
 
 
 @pytest.mark.parametrize('scenario, expected_status, expected_compensations', [
@@ -51,15 +51,15 @@ def test_registry_uses_concrete_strategies_with_an_abstract_interface():
     (ScenarioType.FAIL_HOTEL, 'COMPENSATED', ['cancel_flight']),
     (ScenarioType.FAIL_PAYMENT, 'COMPENSATED', ['cancel_hotel', 'cancel_flight']),
 ])
-async def test_naive_strategy_runs_via_http_orchestrator(scenario, expected_status, expected_compensations):
-    request = BookingRequest(orchestrator='naive', scenario=scenario, booking_id='bk-naive-dispatch')
+async def test_vanilla_strategy_runs_via_http_orchestrator(scenario, expected_status, expected_compensations):
+    request = BookingRequest(orchestrator='vanilla', scenario=scenario, booking_id='bk-vanilla-dispatch')
     payload = resolve_booking_payload(request)
 
     mock_response = httpx.Response(
         200,
         request=httpx.Request('POST', 'http://test'),
         json={
-            'booking_id': 'bk-naive-dispatch',
+            'booking_id': 'bk-vanilla-dispatch',
             'status': expected_status,
             'total_amount': payload['total_amount'],
             'steps_completed': ['reserve_flight', 'reserve_hotel', 'charge_payment', 'confirm_flight', 'confirm_hotel'] if expected_status == 'CONFIRMED' else ['reserve_flight'],
@@ -75,7 +75,7 @@ async def test_naive_strategy_runs_via_http_orchestrator(scenario, expected_stat
         result = await dispatcher.dispatch_booking(request)
 
     assert result.booking_id == request.booking_id
-    assert result.orchestrator == 'naive'
+    assert result.orchestrator == 'vanilla'
     assert result.scenario == scenario.value
     assert result.status == expected_status
     assert result.compensations_executed == expected_compensations
@@ -85,9 +85,9 @@ async def test_naive_strategy_runs_via_http_orchestrator(scenario, expected_stat
     temporal_connect.assert_not_awaited()
 
 
-async def test_custom_scenario_and_fields_are_preserved_for_naive():
+async def test_custom_scenario_and_fields_are_preserved_for_vanilla():
     request = BookingRequest(
-        orchestrator='naive', scenario='custom', booking_id='bk-custom', customer_id='custom-user',
+        orchestrator='vanilla', scenario='custom', booking_id='bk-custom', customer_id='custom-user',
         flight_number='CUSTOM-1', flight_price=12.5, hotel_name='Custom hotel', hotel_price=10.0,
     )
     mock_response = httpx.Response(
@@ -158,3 +158,47 @@ async def test_temporal_connection_failure_retains_existing_response_contract():
     assert result.status == 'FAILED'
     assert result.steps_completed == result.compensations_executed == []
     assert result.error_message == 'Temporal submission error: cluster unavailable'
+
+
+async def test_temporal_client_pool_reuses_and_invalidates_on_failure():
+    pool = dispatcher.TemporalClientPool()
+    client = AsyncMock()
+    client.execute_workflow.side_effect = [
+        {'status': 'CONFIRMED', 'total_amount': 400.0, 'steps_completed': [], 'compensations_executed': []},
+        RuntimeError('connection dropped'),
+    ]
+
+    with patch('dispatcher.Client.connect', new_callable=AsyncMock, return_value=client) as connect:
+        r1 = await dispatcher.dispatch_booking(BookingRequest(booking_id='bk-pool-1'), temporal_client_pool=pool)
+        r2 = await dispatcher.dispatch_booking(BookingRequest(booking_id='bk-pool-2'), temporal_client_pool=pool)
+        await pool.get_client(dispatcher.TEMPORAL_HOST, dispatcher.TEMPORAL_NAMESPACE)
+
+    assert r1.status == 'CONFIRMED'
+    assert r2.status == 'FAILED'
+    assert connect.await_count == 2
+
+
+async def test_health_probes_run_concurrently(monkeypatch):
+    import asyncio
+    import time
+    import health
+    from models import ServiceHealth
+
+    async def slow_http(name, base_url):
+        await asyncio.sleep(0.1)
+        return ServiceHealth(name=name, url=base_url, status='UP', latency_ms=100.0)
+
+    async def slow_temporal():
+        await asyncio.sleep(0.1)
+        return ServiceHealth(name='Temporal Engine', url='grpc://localhost:7233', status='UP', latency_ms=100.0)
+
+    monkeypatch.setattr(health, 'check_http_service', slow_http)
+    monkeypatch.setattr(health, 'check_temporal_service', slow_temporal)
+
+    start = time.perf_counter()
+    report = await health.check_all_services()
+    elapsed = time.perf_counter() - start
+
+    assert report.overall_status == 'HEALTHY'
+    assert len(report.services) == 5
+    assert elapsed < 0.35

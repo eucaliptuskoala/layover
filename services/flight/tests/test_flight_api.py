@@ -134,3 +134,44 @@ async def test_confirm_flight_success(client):
 async def test_get_nonexistent_reservation(client):
     response = await client.get('/reservations/bk-ghost')
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_concurrent_reserve_idempotent_and_mismatch_conflicts(client):
+    import asyncio
+
+    payload = {
+        'booking_id': 'bk-f-race',
+        'customer_id': 'user_1',
+        'flight_number': 'FL-101',
+        'price': 250.0,
+    }
+    responses = await asyncio.gather(*[client.post('/reserve', json=payload) for _ in range(5)])
+    assert all(r.status_code == 201 for r in responses)
+
+    wrong_customer = await client.post('/reserve', json={**payload, 'customer_id': 'user_2'})
+    assert wrong_customer.status_code == 409
+
+    wrong_price = await client.post('/reserve', json={**payload, 'price': 999.0})
+    assert wrong_price.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_force_cancel_confirmed_flight_allowed(client):
+    await client.post(
+        '/reserve',
+        json={
+            'booking_id': 'bk-f-force',
+            'customer_id': 'user_1',
+            'flight_number': 'FL-101',
+            'price': 250.0,
+        },
+    )
+    await client.post('/confirm', json={'booking_id': 'bk-f-force'})
+
+    default_cancel = await client.post('/cancel', json={'booking_id': 'bk-f-force'})
+    assert default_cancel.status_code == 409
+
+    forced_cancel = await client.post('/cancel', json={'booking_id': 'bk-f-force', 'force': True})
+    assert forced_cancel.status_code == 200
+    assert forced_cancel.json()['status'] == 'CANCELLED'

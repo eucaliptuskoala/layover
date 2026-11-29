@@ -1,5 +1,5 @@
 [project]
-name = "layover-naive"
+name = "layover-vanilla"
 version = "0.1.0"
 description = "Volatile, single-attempt Saga baseline for travel bookings"
 requires-python = ">=3.11"
@@ -15,8 +15,8 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["layover_naive"]
-package-dir = { layover_naive = "." }
+packages = ["layover_vanilla"]
+package-dir = { layover_vanilla = "." }
 include-package-data = false
 
 [dependency-groups]

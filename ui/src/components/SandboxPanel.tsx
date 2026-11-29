@@ -147,15 +147,15 @@ export function SandboxPanel({
           <legend className="eyebrow mb-2">Orchestrator</legend>
           <div className="engine-options">
             <label
-              className={`engine-option ${selectedOrchestrator === 'naive' ? 'selected' : ''}`}
+              className={`engine-option ${selectedOrchestrator === 'vanilla' ? 'selected' : ''}`}
             >
               <input
                 type="radio"
                 name="orchestrator"
-                value="naive"
-                checked={selectedOrchestrator === 'naive'}
+                value="vanilla"
+                checked={selectedOrchestrator === 'vanilla'}
                 disabled={isDisabled}
-                onChange={() => onSelectOrchestrator('naive')}
+                onChange={() => onSelectOrchestrator('vanilla')}
               />
               <span>
                 Vanilla <em>In-memory</em>

@@ -4,12 +4,18 @@ Provides unified HTTP ingress for client applications (CLI, Web UI),
 exposing health telemetry, scenario metadata, and booking dispatch endpoints.
 """
 
+from contextlib import asynccontextmanager
+import math
+import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Annotated, Any, Dict, List
 
-from fastapi import FastAPI, Response, status
+from fastapi import FastAPI, Path as FastAPIPath, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 # Ensure gateway directory is on sys.path for direct module imports
 GATEWAY_DIR = Path(__file__).resolve().parent
@@ -18,10 +24,11 @@ if str(GATEWAY_DIR) not in sys.path:
 
 try:
     from .audit import audit_booking_state
-    from .dispatcher import dispatch_booking
+    from .dispatcher import TemporalClientPool, dispatch_booking
     from .health import check_all_services
     from .metrics import generate_prometheus_metrics
     from .models import (
+        BOOKING_ID_REGEX,
         BookingAuditReport,
         BookingRequest,
         BookingResponse,
@@ -30,10 +37,11 @@ try:
     from .scenarios import DEFAULT_SCENARIOS
 except ImportError:
     from audit import audit_booking_state
-    from dispatcher import dispatch_booking
+    from dispatcher import TemporalClientPool, dispatch_booking
     from health import check_all_services
     from metrics import generate_prometheus_metrics
     from models import (
+        BOOKING_ID_REGEX,
         BookingAuditReport,
         BookingRequest,
         BookingResponse,
@@ -42,10 +50,36 @@ except ImportError:
     from scenarios import DEFAULT_SCENARIOS
 
 
+DEFAULT_CORS_ORIGINS = [
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:4173',
+    'http://127.0.0.1:4173',
+]
+
+
+def get_cors_origins() -> List[str]:
+    raw = os.getenv('CORS_ORIGINS', '').strip()
+    if not raw:
+        return DEFAULT_CORS_ORIGINS
+    return [origin.strip() for origin in raw.split(',') if origin.strip()]
+
+
+@asynccontextmanager
+async def lifespan(fastapi_app: FastAPI):
+    pool = TemporalClientPool()
+    fastapi_app.state.temporal_client_pool = pool
+    try:
+        yield
+    finally:
+        pool.clear()
+
+
 app = FastAPI(
     title='Layover Gateway API',
     description='API Gateway and orchestrator dispatcher for distributed travel booking system.',
     version='1.0.0',
+    lifespan=lifespan,
 )
 
 
@@ -54,11 +88,29 @@ app = FastAPI(
 # -----------------------------------------------------------------------------
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=['*'],
-    allow_credentials=True,
-    allow_methods=['*'],
-    allow_headers=['*'],
+    allow_origins=get_cors_origins(),
+    allow_credentials=False,
+    allow_methods=['GET', 'POST', 'OPTIONS'],
+    allow_headers=['Content-Type', 'Accept'],
 )
+
+
+def _sanitize_non_finite(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _sanitize_non_finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_non_finite(v) for v in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={'detail': jsonable_encoder(_sanitize_non_finite(exc.errors()))},
+    )
 
 
 # -----------------------------------------------------------------------------
@@ -158,6 +210,10 @@ async def create_booking(request: BookingRequest) -> BookingResponse:
     Dispatches a unified travel booking request to the chosen orchestrator.
     Executes forward activities or coordinates LIFO compensation rollbacks.
     """
+    pool = getattr(app.state, 'temporal_client_pool', None)
+    if pool is not None:
+        return await dispatch_booking(request, temporal_client_pool=pool)
+
     return await dispatch_booking(request)
 
 
@@ -171,7 +227,9 @@ async def create_booking(request: BookingRequest) -> BookingResponse:
     summary='Audit Distributed Database State for Booking',
     tags=['Bookings'],
 )
-async def get_booking_audit(booking_id: str) -> BookingAuditReport:
+async def get_booking_audit(
+    booking_id: Annotated[str, FastAPIPath(pattern=BOOKING_ID_REGEX)],
+) -> BookingAuditReport:
     """
     Audits the current state across all independent databases (Flight, Hotel, Payment)
     via their HTTP APIs, detecting stranded holds or uncompensated state.

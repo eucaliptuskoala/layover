@@ -36,7 +36,9 @@ class HotelDatabase:
 
     async def init_db(self) -> None:
         """Initializes the database schema."""
-        async with aiosqlite.connect(self.db_path) as db:
+        async with aiosqlite.connect(self.db_path, timeout=10.0) as db:
+            await db.execute('PRAGMA journal_mode=WAL')
+            await db.execute('PRAGMA busy_timeout=5000')
             await db.execute(CREATE_HOTEL_TABLE_SQL)
             await db.commit()
 
@@ -49,8 +51,9 @@ class HotelDatabase:
         status: HotelBookingStatus = HotelBookingStatus.RESERVED,
     ) -> Dict[str, Any]:
         """Creates a new hotel reservation."""
-        async with aiosqlite.connect(self.db_path) as db:
+        async with aiosqlite.connect(self.db_path, timeout=10.0) as db:
             db.row_factory = aiosqlite.Row
+            await db.execute('PRAGMA busy_timeout=5000')
 
             cursor = await db.execute(
                 '''
@@ -105,7 +108,8 @@ class HotelDatabase:
         to_status: HotelBookingStatus,
     ) -> bool:
         """Atomically transitions status from from_status to to_status (Compare-and-Swap)."""
-        async with aiosqlite.connect(self.db_path) as db:
+        async with aiosqlite.connect(self.db_path, timeout=10.0) as db:
+            await db.execute('PRAGMA busy_timeout=5000')
             cursor = await db.execute(
                 '''
                 UPDATE hotel_bookings

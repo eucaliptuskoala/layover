@@ -90,11 +90,11 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  naive-orchestrator:
+  vanilla-orchestrator:
     build:
-      context: ./orchestrators/naive
+      context: ./orchestrators/vanilla
       dockerfile: Dockerfile
-    container_name: layover-naive
+    container_name: layover-vanilla
     ports:
       - "8004:8004"
     environment:
@@ -131,7 +131,7 @@ services:
       - FLIGHT_SERVICE_URL=http://flight-service:8001
       - HOTEL_SERVICE_URL=http://hotel-service:8002
       - PAYMENT_SERVICE_URL=http://payment-service:8003
-      - NAIVE_ORCHESTRATOR_URL=http://naive-orchestrator:8004
+      - VANILLA_ORCHESTRATOR_URL=http://vanilla-orchestrator:8004
     depends_on:
       temporal:
         condition: service_started
@@ -141,7 +141,7 @@ services:
         condition: service_healthy
       payment-service:
         condition: service_healthy
-      naive-orchestrator:
+      vanilla-orchestrator:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]

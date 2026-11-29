@@ -30,7 +30,7 @@ In [Cycle 1](./cycle-1.md) (Section 4), I defined five core failure scenarios to
 * **Execution Flow:** `POST /flight/reserve` succeeds $\rightarrow$ coordinator process terminates (`SIGKILL`) immediately before dispatching `POST /hotel/reserve`.
 * **Injected Fault:** Hard process termination while a seat hold is active in `flight_bookings`.
 * **Observed Behavior (Vanilla In-Memory Saga):**
-  * When `layover-naive` is killed, its process memory and in-memory LIFO rollback array (`compensations = []`) are instantly erased.
+  * When `layover-vanilla` is killed, its process memory and in-memory LIFO rollback array (`compensations = []`) are instantly erased.
   * `flight.db`: Holds status `RESERVED` indefinitely.
   * `hotel.db`: No record.
   * `payment.db`: No record.
@@ -120,7 +120,7 @@ To test hard crashes (SC-01 and SC-03) repeatedly without flaky shell timings or
   * Hotel reservation (`POST /hotel/reserve`) succeeds and adds a room hold in `hotel_bookings`.
   * A second pause provides a window to test multi-service stranded holds prior to billing.
   * Payment charge (`POST /payment/charge`) executes to finalize the transaction.
-* **Operational Benefit:** This predictable step sequence enables deterministic chaos testing in terminal (`docker kill layover-naive`, `docker kill layover-worker`) and in the React UI sandbox, providing examiners with visual proof of state divergence without timing races.
+* **Operational Benefit:** This predictable step sequence enables deterministic chaos testing in terminal (`docker kill layover-vanilla`, `docker kill layover-worker`) and in the React UI sandbox, providing examiners with visual proof of state divergence without timing races.
 
 ---
 
@@ -148,7 +148,7 @@ Real-time resident memory (RSS) and CPU utilization captured under stable idle a
   * `layover-payment` (`:8003`): **51.1 MB** RAM (idle CPU < 0.3%)
   * `layover-gateway` (`:8000`): **87.2 MB** RAM (dual SDK clients loaded)
 * **Vanilla In-Memory Saga Orchestrator:**
-  * `layover-naive` (`:8004`): **51.8 MB** RAM (single Python process, volatile RAM state)
+  * `layover-vanilla` (`:8004`): **51.8 MB** RAM (single Python process, volatile RAM state)
 * **Temporal Durable Orchestration Stack:**
   * `layover-worker` (`:8005`): **80.1 MB** RAM (Python SDK, task queue poller, coroutine pool)
   * `temporal-server` (`:9091`): **96.2 MB** RAM (Go cluster engine, internal SQLite event store)
@@ -158,7 +158,7 @@ Real-time resident memory (RSS) and CPU utilization captured under stable idle a
 
 The complete ecosystem consists of **7 application and orchestration nodes** monitored by **2 observability infrastructure nodes**:
 
-* **Application Nodes (7):** `layover-flight`, `layover-hotel`, `layover-payment`, `layover-gateway`, `layover-naive`, `layover-worker`, `layover-temporal`.
+* **Application Nodes (7):** `layover-flight`, `layover-hotel`, `layover-payment`, `layover-gateway`, `layover-vanilla`, `layover-worker`, `layover-temporal`.
 * **Observability Nodes (2):** `layover-prometheus` (scraping every 5s on `:9090`), `layover-grafana` (pre-provisioned dashboard on `:3000`).
 
 ---
@@ -195,7 +195,7 @@ For engineering teams evaluating these coordination architectures, the decision 
 
 Looking back at the goals and hypotheses set in Cycle 1 and the PDP, the experimental findings aligned closely with what was expected from the theoretical analysis:
 
-First, regarding in-memory fragility under infrastructure crashes, the tests clearly demonstrated the vulnerability of volatile state. Terminating the naive orchestrator container mid-flight consistently left reservations stuck in intermediate holds, confirming that a procedural in-memory stack cannot protect against hard crashes without external persistence.
+First, regarding in-memory fragility under infrastructure crashes, the tests clearly demonstrated the vulnerability of volatile state. Terminating the vanilla orchestrator container mid-flight consistently left reservations stuck in intermediate holds, confirming that a procedural in-memory stack cannot protect against hard crashes without external persistence.
 
 Second, regarding self-healing, Temporal showed the expected resilience: whenever the worker container was killed during an active transaction, restarting it allowed the workflow to resume from event history and complete all necessary compensations without leaving orphaned holds in any database.
 
@@ -220,7 +220,7 @@ The ecosystem is continuously verified across **134 automated tests**:
 * `services/flight`: 10 pytest tests (idempotency, CAS state machines)
 * `services/hotel`: 10 pytest tests (overbooking rejects, atomic holds)
 * `services/payment`: 12 pytest tests (balance assertions, atomic debits)
-* `orchestrators/naive`: 18 pytest tests (LIFO rollback stacks, error propagation)
+* `orchestrators/vanilla`: 18 pytest tests (LIFO rollback stacks, error propagation)
 * `orchestrators/temporal`: 8 pytest tests (workflow determinism, activity retries)
 * `gateway`: 30 pytest tests (strategy dispatching, health aggregation, distributed audit)
 * `ui`: 46 Vitest tests (reactive state machine badges, elapsed timer, audit modal)

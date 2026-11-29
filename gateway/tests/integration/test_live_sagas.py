@@ -9,7 +9,7 @@ import pytest
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.parametrize('engine', ['naive', 'temporal'])
+@pytest.mark.parametrize('engine', ['vanilla', 'temporal'])
 @pytest.mark.parametrize('scenario', ['happy_path', 'fail_hotel', 'fail_payment'])
 async def test_both_engines_against_real_services(live_stack, engine, scenario):
     booking_id = f'bk-live-{uuid.uuid4().hex}'
@@ -23,7 +23,7 @@ async def test_both_engines_against_real_services(live_stack, engine, scenario):
         assert result['orchestrator'] == engine
         assert result['scenario'] == scenario
         assert result['status'] == ('CONFIRMED' if scenario == 'happy_path' else 'COMPENSATED')
-        assert (result['temporal_ui_url'] is None) == (engine == 'naive')
+        assert (result['temporal_ui_url'] is None) == (engine == 'vanilla')
 
         flight = await client.get(f'{live_stack.urls["flight"]}/reservations/{booking_id}')
         hotel = await client.get(f'{live_stack.urls["hotel"]}/reservations/{booking_id}')
@@ -59,10 +59,10 @@ async def test_both_engines_against_real_services(live_stack, engine, scenario):
                 assert '400' in result['error_message']
 
 
-async def test_naive_gateway_runs_without_a_temporal_server(naive_stack):
+async def test_vanilla_gateway_runs_without_a_temporal_server(vanilla_stack):
     async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
-        response = await client.post(f'{naive_stack.gateway_url}/api/bookings', json={
-            'orchestrator': 'naive', 'scenario': 'happy_path',
+        response = await client.post(f'{vanilla_stack.gateway_url}/api/bookings', json={
+            'orchestrator': 'vanilla', 'scenario': 'happy_path',
         })
 
     response.raise_for_status()

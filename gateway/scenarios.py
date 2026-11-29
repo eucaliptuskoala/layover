@@ -66,7 +66,11 @@ def resolve_booking_payload(request: BookingRequest) -> Dict:
     flight_price = request.flight_price if request.flight_price is not None else scenario_defaults['flight_price']
     hotel_name = request.hotel_name or scenario_defaults['hotel_name']
     hotel_price = request.hotel_price if request.hotel_price is not None else scenario_defaults['hotel_price']
-    delay_seconds = request.delay_seconds or scenario_defaults.get('delay_seconds', 0.0)
+    delay_seconds = (
+        request.delay_seconds
+        if request.delay_seconds is not None
+        else scenario_defaults.get('delay_seconds', 0.0)
+    )
 
     return {
         'booking_id': booking_id,

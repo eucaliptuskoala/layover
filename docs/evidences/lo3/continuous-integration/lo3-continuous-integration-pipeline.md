@@ -39,7 +39,7 @@ flowchart TD
     BackendMatrix --> B2["<b>hotel</b> (10 tests, ruff, docker)"]
     BackendMatrix --> B3["<b>payment</b> (12 tests, ruff, docker)"]
     BackendMatrix --> B4["<b>gateway</b> (19 tests, ruff, docker)"]
-    BackendMatrix --> B5["<b>naive</b> (18 tests, ruff, docker)"]
+    BackendMatrix --> B5["<b>vanilla</b> (18 tests, ruff, docker)"]
     BackendMatrix --> B6["<b>temporal</b> (6 tests, ruff, docker)"]
 
     FrontendJob --> F1["<b>1. ESLint</b> (0 warnings)<br/>2. <b>Vitest</b> (45 tests passed)<br/>3. <b>npm run build</b> (Typecheck + Vite Bundle)"]
@@ -104,9 +104,9 @@ jobs:
           - name: gateway
             dir: gateway
             image: layover-gateway
-          - name: naive
-            dir: orchestrators/naive
-            image: layover-naive
+          - name: vanilla
+            dir: orchestrators/vanilla
+            image: layover-vanilla
           - name: temporal
             dir: orchestrators/temporal
             image: layover-worker
@@ -184,7 +184,7 @@ GitHub Actions / CI Workflow Runs (7 Concurrent Jobs):
 ✓ Backend (hotel)     - Completed in 15s (Ruff passed, 10 tests passed, hotel-service built)
 ✓ Backend (payment)   - Completed in 16s (Ruff passed, 12 tests passed, payment-service built)
 ✓ Backend (gateway)   - Completed in 18s (Ruff passed, 19 tests passed, layover-gateway built)
-✓ Backend (naive)     - Completed in 15s (Ruff passed, 18 tests passed, layover-naive built)
+✓ Backend (vanilla)   - Completed in 15s (Ruff passed, 18 tests passed, layover-vanilla built)
 ✓ Backend (temporal)  - Completed in 22s (Ruff passed, 6 tests passed, layover-worker built)
 ✓ Frontend (ui)       - Completed in 20s (ESLint passed, 45 tests passed, Vite build passed)
 Status: All 7 jobs passed successfully (120/120 tests automated).

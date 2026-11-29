@@ -52,7 +52,7 @@ flowchart TD
 * **Durable Orchestration Layer (`orchestrators/temporal/`):** The core Saga coordinator executing deterministic workflows and activities backed by Temporal's event-sourcing engine.
 * **Microservices Layer (`services/`):** Autonomous REST microservices exposing symmetric forward actions (`/reserve`, `/charge`) and compensating actions (`/cancel`, `/refund`).
 
-This separation ensures that both coordinators (Naive and Temporal) implement the exact same Gateway contract without coupling clients directly to workflow engines.
+This separation ensures that both coordinators (Vanilla and Temporal) implement the exact same Gateway contract without coupling clients directly to workflow engines.
 
 ---
 

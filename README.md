@@ -11,7 +11,7 @@ When building distributed systems, partial failures are inevitable: network time
 
 **Layover** is a study comparing two approaches to multi-service distributed workflows:
 
-1. **Vanilla In-Memory Saga Baseline:** Direct HTTP coordination (`Flight -> Hotel -> Payment`) maintaining an in-memory LIFO compensation stack in `try/except` (labelled `naive` in the codebase).
+1. **Vanilla In-Memory Saga Baseline:** Direct HTTP coordination (`Flight -> Hotel -> Payment`) maintaining an in-memory LIFO compensation stack in `try/except` (labelled `vanilla` in the codebase).
 2. **Durable Saga (Temporal):** Orchestrated execution implementing the **Saga pattern** backed by a persistent event-sourcing engine with automated retries and durable compensating rollbacks.
 
 Full personal development plan, learning outcomes, and research cycle details can be found in [docs/pdp.md](docs/pdp.md).
@@ -37,7 +37,7 @@ The project consists of three independent microservices following the **database
                     | (HTTP :8004)                  | (gRPC :7233)
                     v                               v
          [ Vanilla Orchestrator ]          [ Temporal Cluster ]
-         (layover-naive :8004)            (Durable History Engine)
+         (layover-vanilla :8004)          (Durable History Engine)
          (In-Memory LIFO Stack)                     |
                     |                     [ Temporal Worker ]
                     |                     (Workflow Activities)
@@ -62,7 +62,7 @@ The project consists of three independent microservices following the **database
 | **Flight Service** | `8001` | `flight.db` (SQLite) | `POST /reserve`, `POST /confirm`, `POST /cancel`, `GET /health` |
 | **Hotel Service** | `8002` | `hotel.db` (SQLite) | `POST /reserve`, `POST /confirm`, `POST /cancel`, `GET /health` |
 | **Payment Service** | `8003` | `payment.db` (SQLite) | `POST /charge`, `POST /refund`, `GET /health` |
-| **Vanilla Orchestrator** | `8004` | In-Memory RAM | `POST /book`, `GET /health` *(container: `layover-naive`)* |
+| **Vanilla Orchestrator** | `8004` | In-Memory RAM | `POST /book`, `GET /health` *(container: `layover-vanilla`)* |
 | **Temporal Cluster** | `7233`<br/>`8233` | SQLite (Dev) | gRPC Engine (`:7233`) and Web UI Dashboard (`:8233`) |
 | **Temporal Worker** | `8005` | Event Log | Consumes workflows & activities from `booking-task-queue`, exposes `/metrics` (`:8005`) |
 | **Prometheus** | `9090` | In-Memory / TSDB | Scrapes process metrics (RSS MB, CPU, Uptime) across all services (`:9090`) |
@@ -71,9 +71,9 @@ The project consists of three independent microservices following the **database
 
 ### Engine Behavior
 
-The API Gateway (`POST /api/bookings`) accepts `orchestrator: 'temporal' | 'naive'`. The gateway selects `TemporalSagaStrategy` or `NaiveSagaStrategy` from `STRATEGIES`:
+The API Gateway (`POST /api/bookings`) accepts `orchestrator: 'temporal' | 'vanilla'`. The gateway selects `TemporalSagaStrategy` or `VanillaSagaStrategy` from `STRATEGIES`:
 
-- **Vanilla In-Memory Baseline (`layover-naive` on port `:8004`):** An autonomous microservice executing steps sequentially (`reserve_flight → reserve_hotel → charge_payment → confirm_flight → confirm_hotel`). It registers compensations in an in-memory LIFO stack in process RAM. If an error occurs (such as HTTP 400 Insufficient Funds), it executes compensations in reverse order (`cancel_hotel → cancel_flight`). However, if the `layover-naive` container is terminated mid-flight (`docker kill layover-naive`), the compensation stack in RAM is destroyed, leaving orphaned holds in SQLite.
+- **Vanilla In-Memory Baseline (`layover-vanilla` on port `:8004`):** An autonomous microservice executing steps sequentially (`reserve_flight → reserve_hotel → charge_payment → confirm_flight → confirm_hotel`). It registers compensations in an in-memory LIFO stack in process RAM. If an error occurs (such as HTTP 400 Insufficient Funds), it executes compensations in reverse order (`cancel_hotel → cancel_flight`). However, if the `layover-vanilla` container is terminated mid-flight (`docker kill layover-vanilla`), the compensation stack in RAM is destroyed, leaving orphaned holds in SQLite.
 - **Temporal (`layover-worker` via `layover-temporal`):** Orchestrated execution backed by Temporal's append-only event history. Each step and compensation is an isolated activity with exponential retries. If the worker process is killed mid-booking, the pending workflow is preserved in Temporal Server and automatically resumes upon worker restart.
 
 ---
@@ -100,7 +100,7 @@ git clone <repo-url>
 cd layover
 
 # Sync dependencies across all subprojects
-for d in services/* orchestrators/naive orchestrators/temporal gateway clients; do (cd "$d" && uv sync); done
+for d in services/* orchestrators/vanilla orchestrators/temporal gateway clients; do (cd "$d" && uv sync); done
 ```
 
 ### 2. Configure Environment
@@ -119,7 +119,7 @@ The platform is backed by a 120-test multi-tier quality harness across backend a
 
 ```bash
 # Run backend test suites across all services and orchestrators (75 tests)
-for d in services/* orchestrators/naive orchestrators/temporal gateway; do (cd "$d" && uv run pytest); done
+for d in services/* orchestrators/vanilla orchestrators/temporal gateway; do (cd "$d" && uv run pytest); done
 
 # Run frontend Vitest suite (45 tests)
 cd ui && npm test -- --run
@@ -160,7 +160,7 @@ All services use strictly scoped build contexts and cached `uv` dependency layer
 
 ```bash
 docker compose up -d --build gateway
-docker compose up -d --build naive-orchestrator
+docker compose up -d --build vanilla-orchestrator
 ```
 
 ### 5. Alternative: Local Python Processes
@@ -195,15 +195,15 @@ Start the gateway in another terminal:
 uv run --directory gateway python main.py
 ```
 
-Naive bookings need the three services and gateway, but no running Temporal server or worker.
+Vanilla bookings need the three services and gateway, but no running Temporal server or worker.
 
 ### 7. Dispatch Bookings via CLI Client
 
 In another terminal, use the CLI client to check system health or execute booking scenarios:
 
 The existing CLI imports the gateway dispatcher rather than calling the gateway over HTTP.
-Naive CLI runs therefore keep their compensation stack in the CLI process and do not need a
-running gateway. The crash harness tests API bookings, so it kills the gateway for naive.
+Vanilla CLI runs therefore keep their compensation stack in the CLI process and do not need a
+running gateway. The crash harness tests API bookings, so it kills the gateway for vanilla.
 
 ```bash
 # On-demand health check across all microservices and Temporal
@@ -213,7 +213,7 @@ uv run --directory clients python cli.py --health
 uv run --directory clients python cli.py --scenario happy_path
 
 # Run the same booking through the in-memory baseline
-uv run --directory clients python cli.py --scenario happy_path --orchestrator naive
+uv run --directory clients python cli.py --scenario happy_path --orchestrator vanilla
 
 # Demonstrate Saga Rollback on Payment failure (Insufficient Funds -> COMPENSATED)
 uv run --directory clients python cli.py --scenario fail_payment
@@ -237,7 +237,7 @@ layover/
 │   └── payment/               # Port 8003 (payment.db)
 │
 ├── orchestrators/             # Workflow Coordinators
-│   ├── naive/                 # Standalone In-Memory Saga Orchestrator (:8004, volatile RAM stack)
+│   ├── vanilla/               # Standalone In-Memory Saga Orchestrator (:8004, volatile RAM stack)
 │   └── temporal/              # Temporal Saga Orchestrator (Workflows, Activities, Worker)
 │
 ├── gateway/                   # Stateless API Gateway & Facade (:8000)

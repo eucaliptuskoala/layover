@@ -16,7 +16,7 @@ async def live_stack(tmp_path):
 
 
 @pytest.fixture
-async def naive_stack(tmp_path):
+async def vanilla_stack(tmp_path):
     stack = LiveStack(tmp_path, temporal=False)
     try:
         await stack.start()

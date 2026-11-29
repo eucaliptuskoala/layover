@@ -1,5 +1,5 @@
 """
-HTTP API tests for Naive Saga Orchestrator service endpoints.
+HTTP API tests for Vanilla Saga Orchestrator service endpoints.
 """
 
 import httpx
@@ -14,7 +14,7 @@ async def test_health_check_returns_ok():
         response = await client.get('/health')
 
     assert response.status_code == 200
-    assert response.json() == {'service': 'naive-orchestrator', 'status': 'ok'}
+    assert response.json() == {'service': 'vanilla-orchestrator', 'status': 'ok'}
 
 
 @pytest.mark.asyncio

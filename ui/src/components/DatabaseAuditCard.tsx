@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import type { BookingAuditReport, ServiceAuditRecord } from '../api/contracts';
@@ -65,6 +65,11 @@ export function DatabaseAuditCard({
   const [refetchedAudit, setRefetchedAudit] = useState<BookingAuditReport | null>(null);
   const [prevBookingId, setPrevBookingId] = useState(bookingId);
   const [isLoading, setIsLoading] = useState(false);
+  const activeBookingRef = useRef(bookingId);
+
+  useEffect(() => {
+    activeBookingRef.current = bookingId;
+  }, [bookingId]);
 
   let currentRefetched = refetchedAudit;
   if (bookingId !== prevBookingId) {
@@ -81,25 +86,48 @@ export function DatabaseAuditCard({
     }
 
     if (run.phase !== 'pending' && !isPlaybackActive && bookingId) {
+      const controller = new AbortController();
       setIsLoading(true);
-      getBookingAudit(bookingId)
-        .then((data) => setRefetchedAudit(data))
-        .catch(() => setRefetchedAudit(null))
-        .finally(() => setIsLoading(false));
+
+      getBookingAudit(bookingId, controller.signal)
+        .then((data) => {
+          if (!controller.signal.aborted && activeBookingRef.current === bookingId) {
+            setRefetchedAudit(data);
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted && activeBookingRef.current === bookingId) {
+            setRefetchedAudit(null);
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted && activeBookingRef.current === bookingId) {
+            setIsLoading(false);
+          }
+        });
+
+      return () => controller.abort();
     }
   }, [response?.audit, bookingId, run.phase, isPlaybackActive]);
 
   async function handleRefresh() {
     if (!bookingId || isLoading) return;
+    const targetBookingId = bookingId;
     setIsLoading(true);
     try {
-      const data = await getBookingAudit(bookingId);
-      setRefetchedAudit(data);
-      toast.success('Database state audit updated');
+      const data = await getBookingAudit(targetBookingId);
+      if (activeBookingRef.current === targetBookingId) {
+        setRefetchedAudit(data);
+        toast.success('Database state audit updated');
+      }
     } catch {
-      toast.error('Could not refresh database state audit');
+      if (activeBookingRef.current === targetBookingId) {
+        toast.error('Could not refresh database state audit');
+      }
     } finally {
-      setIsLoading(false);
+      if (activeBookingRef.current === targetBookingId) {
+        setIsLoading(false);
+      }
     }
   }
 

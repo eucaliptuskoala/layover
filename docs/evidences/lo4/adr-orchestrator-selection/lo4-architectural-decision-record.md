@@ -33,7 +33,7 @@ During the initial scoping phase ([Cycle 1](../../../cycle-1.md)), two classic d
 
 To rigorously compare both paradigms against the exact same microservices (`flight.db`, `hotel.db`, `payment.db`), I implemented and benchmarked two architectural options:
 
-* **Option 1: Vanilla In-Memory Saga (`layover-naive` on `:8004`):** Standalone FastAPI coordinator. Executes forward HTTP requests sequentially, tracking compensations in a volatile Python LIFO stack in RAM.
+* **Option 1: Vanilla In-Memory Saga (`layover-vanilla` on `:8004`):** Standalone FastAPI coordinator. Executes forward HTTP requests sequentially, tracking compensations in a volatile Python LIFO stack in RAM.
 * **Option 2: Durable Temporal Orchestration (`temporal` + `layover-worker` on `:7233`):** Event-sourced state machine using the Temporal Python SDK. Every workflow state transition is durably appended to Temporal Server's SQLite event store before activity execution.
 
 ### Empirical Chaos Methodology (`SIGKILL` Benchmark)
@@ -44,7 +44,7 @@ Both engines were verified across a 120-test automated suite (including `httpx.M
 flowchart LR
     subgraph Option1 ["💥 Option 1: Vanilla In-Memory Saga (Baseline)"]
         direction TB
-        N_Before["<b>State Before Crash</b><br/>flight: RESERVED | hotel: RESERVED"] --> N_Kill["<b>SIGKILL layover-naive</b>"]
+        N_Before["<b>State Before Crash</b><br/>flight: RESERVED | hotel: RESERVED"] --> N_Kill["<b>SIGKILL layover-vanilla</b>"]
         N_Kill --> N_After["<b>State After Restart</b><br/>flight: RESERVED (LEAK)<br/>hotel: RESERVED (LEAK)<br/><i>Result: 100% Stranded Holds</i>"]:::leak
     end
 
@@ -86,7 +86,7 @@ flowchart LR
    * *Engineering Rationale:* Verified deterministically via automated integration benchmarks (`test_process_crashes.py`).
 
 4. **Process & Container Density:**
-   * *Option 1: Vanilla In-Memory Saga (Baseline):* **1 process** (`layover-naive` FastAPI container on port 8004).
+   * *Option 1: Vanilla In-Memory Saga (Baseline):* **1 process** (`layover-vanilla` FastAPI container on port 8004).
    * *Option 2: Temporal Orchestration:* **2 processes minimum** (`temporal` Go development server on port 7233 + `layover-worker` Python consumer).
    * *Engineering Rationale:* Temporal separates cluster state management from task worker execution, requiring multi-process orchestration.
 

@@ -11,7 +11,7 @@
 In distributed systems composed of autonomous microservices, software maintenance becomes difficult when services operate as unmonitored "black boxes." Without continuous telemetry:
 
 1. **Invisible State & Silent Failures:** When a booking fails or a service crashes under chaos testing (`SIGKILL`), operators cannot distinguish between transient network latency, out-of-memory termination, or deadlock without inspecting scattered container logs.
-2. **Empirical Verification of Architectural Overhead:** A core research question of the Layover project (established in the PDP) is quantifying the exact operational "infrastructure tax" of durable orchestration: comparing the combined memory footprint of the Temporal stack (Worker + Server) against the Naive in-memory coordinator (`Overhead Ratio = (Worker RAM + Server RAM) / Naive RAM`). Without standardized, real-time memory metrics, this overhead remains speculative rather than empirically measured.
+2. **Empirical Verification of Architectural Overhead:** A core research question of the Layover project (established in the PDP) is quantifying the exact operational "infrastructure tax" of durable orchestration: comparing the combined memory footprint of the Temporal stack (Worker + Server) against the Vanilla in-memory coordinator (`Overhead Ratio = (Worker RAM + Server RAM) / Vanilla RAM`). Without standardized, real-time memory metrics, this overhead remains speculative rather than empirically measured.
 3. **Dependency Bloat Risks:** Standard observability agents (e.g., Datadog, heavy APM libraries) pull in hundreds of transitive dependencies, increasing Docker image sizes, attack surfaces, and maintenance overhead.
 4. **Configuration Drift in Monitoring:** Manually clicking through Grafana's GUI to create dashboards causes configuration drift between environments. Monitoring must be declarative, version-controlled, and reproducible via code.
 
@@ -26,7 +26,7 @@ The observability stack operates completely out-of-band, decoupling metrics coll
 ### Three-Tier Observability Pipeline
 
 1. **Application & Orchestration Tier (Producers):**
-   * Six Python services (`gateway`, `flight`, `hotel`, `payment`, `naive`, and `temporal-worker`) and the Go-based Temporal Server each maintain local in-memory counters and gauges.
+   * Six Python services (`gateway`, `flight`, `hotel`, `payment`, `vanilla`, and `temporal-worker`) and the Go-based Temporal Server each maintain local in-memory counters and gauges.
    * FastAPI services expose endpoints on `GET /metrics` (`:8000`–`:8004`), the Temporal worker serves Prometheus metrics via a lightweight asynchronous socket (`:8005`), and Temporal Server exposes its telemetry on port `:9091`.
 2. **Time-Series Storage Tier (Prometheus):**
    * The Prometheus container (`layover-prometheus:9090`) operates on an active pull model, scraping all 7 targets every 5 seconds.
@@ -42,7 +42,7 @@ The observability stack operates completely out-of-band, decoupling metrics coll
 
 * **API Gateway (`layover-gateway`):** Port `8000:8000` · Endpoint: `GET /metrics` · Tracks gateway memory and dispatch load.
 * **Autonomous Microservices (`layover-flight`, `layover-hotel`, `layover-payment`):** Ports `8001`, `8002`, `8003` · Endpoints: `GET /metrics` · Monitor physical database owners.
-* **Vanilla Orchestrator (`layover-naive`):** Port `8004:8004` · Endpoint: `GET /metrics` · Measures in-memory saga memory baseline.
+* **Vanilla Orchestrator (`layover-vanilla`):** Port `8004:8004` · Endpoint: `GET /metrics` · Measures in-memory saga memory baseline.
 * **Temporal Worker (`layover-worker`):** Port `8005:8005` · Endpoint: HTTP Async Socket · Tracks Python workflow/activity execution runtime.
 * **Temporal Server (`layover-temporal`):** Port `9091` (internal metrics) · Tracks Go engine heap allocation and task queue throughput.
 
@@ -152,11 +152,11 @@ As visually captured in the live dashboard above:
 1. **Microservices Baseline:**
    * Each isolated microservice (`flight`: **50.7 MB**, `hotel`: **50.7 MB**, `payment`: **51.1 MB**) maintains an identical, predictable footprint, reflecting the base overhead of the Python runtime and SQLite connection.
    * The API Gateway (`gateway`: **87.2 MB**) carries a slightly higher footprint due to its dual client dependencies (`httpx` and `temporalio` SDK clients loaded simultaneously).
-2. **Quantified Orchestration Tax (Naive vs. Temporal):**
+2. **Quantified Orchestration Tax (Vanilla vs. Temporal):**
    * The **Vanilla In-Memory Saga coordinator** operates at **~51.8 MB** RAM.
    * The **Temporal Orchestration Stack** requires **~176.3 MB** combined (80.1 MB Worker + 96.2 MB Server).
    * **Calculated Overhead Ratio:** `176.3 MB / 51.8 MB` = **~3.4x** memory overhead.
-   * **Conclusion:** Temporal incurs an exact **3.4x memory overhead** relative to the naive in-memory coordinator. This empirically proves the hypothesis stated in the ADR: Temporal's event-sourcing and durability guarantees require an intentional resource investment.
+   * **Conclusion:** Temporal incurs an exact **3.4x memory overhead** relative to the vanilla in-memory coordinator. This empirically proves the hypothesis stated in the ADR: Temporal's event-sourcing and durability guarantees require an intentional resource investment.
 3. **Deterministic Failure & Recovery Tracking:**
    * During chaos testing simulations where a microservice is terminated (`SIGKILL`), the `Service Process Health` stat panel reflects the `DOWN` state within 5 seconds.
    * Upon container restart, Prometheus immediately detects recovery, and the status returns to `UP` (Green) with zero manual intervention.

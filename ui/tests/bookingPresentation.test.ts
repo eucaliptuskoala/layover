@@ -48,9 +48,9 @@ describe('booking presentation', () => {
     );
   });
 
-  it('never builds a Temporal link for naive or missing engine context', () => {
-    expect(getTemporalUrl('bk-naive', confirmedResponse.temporal_ui_url, 'naive')).toBeNull();
-    expect(getTemporalUrl('bk-naive', null, 'naive')).toBeNull();
+  it('never builds a Temporal link for vanilla or missing engine context', () => {
+    expect(getTemporalUrl('bk-vanilla', confirmedResponse.temporal_ui_url, 'vanilla')).toBeNull();
+    expect(getTemporalUrl('bk-vanilla', null, 'vanilla')).toBeNull();
     expect(getTemporalUrl('bk-missing')).toBeNull();
   });
 });

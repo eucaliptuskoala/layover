@@ -27,14 +27,14 @@ The entire distributed system is orchestrated declaratively via `docker-compose.
 flowchart TD
     Client["<b>Client (Web UI :5173 / CLI)</b>"] -->|HTTP :8000| Gateway["<b>layover-gateway (:8000)</b><br/>FastAPI Strategy Dispatcher"]
 
-    Gateway -->|HTTP :8004| Naive["<b>layover-naive (:8004)</b><br/>Vanilla In-Memory Saga Orchestrator"]
+    Gateway -->|HTTP :8004| Vanilla["<b>layover-vanilla (:8004)</b><br/>Vanilla In-Memory Saga Orchestrator"]
     Gateway -->|gRPC :7233| TemporalServer["<b>layover-temporal (:7233 / :8233)</b><br/>Temporal Server Engine"]
 
     TemporalServer -->|Task Queue Polling| Worker["<b>layover-worker</b><br/>Temporal Python Workflows & Activities"]
 
-    Naive -->|HTTP :8001| Flight["<b>layover-flight (:8001)</b><br/>flight.db"]
-    Naive -->|HTTP :8002| Hotel["<b>layover-hotel (:8002)</b><br/>hotel.db"]
-    Naive -->|HTTP :8003| Payment["<b>layover-payment (:8003)</b><br/>payment.db"]
+    Vanilla -->|HTTP :8001| Flight["<b>layover-flight (:8001)</b><br/>flight.db"]
+    Vanilla -->|HTTP :8002| Hotel["<b>layover-hotel (:8002)</b><br/>hotel.db"]
+    Vanilla -->|HTTP :8003| Payment["<b>layover-payment (:8003)</b><br/>payment.db"]
 
     Worker -->|HTTP :8001| Flight
     Worker -->|HTTP :8002| Hotel
@@ -48,7 +48,7 @@ flowchart TD
 
     class Client clientNode;
     class Gateway gatewayNode;
-    class Naive vanillaNode;
+    class Vanilla vanillaNode;
     class TemporalServer,Worker temporalNode;
     class Flight,Hotel,Payment serviceNode;
 ```
@@ -60,7 +60,7 @@ flowchart TD
   * **`hotel-service` (`layover-hotel`):** Port `8002:8002` · Storage `layover-hotel-data` (named SQLite volume) · Healthcheck: `urllib` $\rightarrow$ `/health`.
   * **`payment-service` (`layover-payment`):** Port `8003:8003` · Storage `layover-payment-data` (named SQLite volume) · Healthcheck: `urllib` $\rightarrow$ `/health`.
 * **Orchestration Engines Tier:**
-  * **`naive-orchestrator` (`layover-naive`):** Port `8004:8004` · Ephemeral in-memory RAM · Vanilla baseline coordinator · Healthcheck: `urllib` $\rightarrow$ `/health`.
+  * **`vanilla-orchestrator` (`layover-vanilla`):** Port `8004:8004` · Ephemeral in-memory RAM · Vanilla baseline coordinator · Healthcheck: `urllib` $\rightarrow$ `/health`.
   * **`temporal` (`layover-temporal`):** Ports `7233:7233` (gRPC) & `8233:8233` (Web UI) · Official development server with SQLite event history.
   * **`temporal-worker` (`layover-worker`):** No host port (task queue consumer) · Polls workflow activities; depends on Temporal server + microservices.
 * **Gateway Facade Tier:**
@@ -83,7 +83,7 @@ flowchart TD
     end
 
     subgraph Infrastructure ["Orchestrators & Engines"]
-        Naive["layover-naive (:8004)<br/>condition: service_healthy"]
+        Vanilla["layover-vanilla (:8004)<br/>condition: service_healthy"]
         Temporal["layover-temporal (:7233)<br/>condition: service_started"]
     end
 
@@ -95,7 +95,7 @@ flowchart TD
     Flight -->|healthy| Gateway
     Hotel -->|healthy| Gateway
     Payment -->|healthy| Gateway
-    Naive -->|healthy| Gateway
+    Vanilla -->|healthy| Gateway
     Temporal -->|started| Gateway
 
     Flight -->|healthy| Worker
@@ -107,7 +107,7 @@ flowchart TD
     classDef startedNode fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a;
     classDef consumerNode fill:#ffffff,stroke:#64748b,stroke-width:2px,color:#0f172a;
 
-    class Flight,Hotel,Payment,Naive healthyNode;
+    class Flight,Hotel,Payment,Vanilla healthyNode;
     class Temporal startedNode;
     class Worker,Gateway consumerNode;
 
@@ -135,7 +135,7 @@ gateway:
       condition: service_healthy
     payment-service:
       condition: service_healthy
-    naive-orchestrator:
+    vanilla-orchestrator:
       condition: service_healthy
   healthcheck:
     test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
@@ -146,7 +146,7 @@ gateway:
 ```
 
 * Downstream microservices (`flight`, `hotel`, `payment`) must report `healthy` via their internal `/health` checks.
-* The `naive-orchestrator` must pass its `/health` check.
+* The `vanilla-orchestrator` must pass its `/health` check.
 * Only then does `layover-gateway` launch and begin accepting traffic from the frontend or API clients.
 
 ---
@@ -158,7 +158,7 @@ Initially, services used root build contexts (`context: .`), which forced Docker
 I refactored all Dockerfiles to use **strictly scoped build contexts**:
 
 * `gateway/Dockerfile`: Scoped to `./gateway`
-* `orchestrators/naive/Dockerfile`: Scoped to `./orchestrators/naive`
+* `orchestrators/vanilla/Dockerfile`: Scoped to `./orchestrators/vanilla`
 * `orchestrators/temporal/Dockerfile`: Scoped to `./orchestrators/temporal`
 
 Every custom image shares a multi-stage build pattern using Astral `uv`:
@@ -193,11 +193,11 @@ When Python application code is edited, the expensive dependency installation la
 
 A critical engineering requirement of our research is simulating hard process terminations (`SIGKILL`).
 
-If the Naive Saga coordinator had remained embedded inside the Gateway, calling `docker kill` would terminate the API Gateway itself, severing the client's connection and invalidating the comparison with Temporal (where killing `layover-worker` leaves Temporal Server and Gateway healthy).
+If the Vanilla Saga coordinator had remained embedded inside the Gateway, calling `docker kill` would terminate the API Gateway itself, severing the client's connection and invalidating the comparison with Temporal (where killing `layover-worker` leaves Temporal Server and Gateway healthy).
 
-By isolating `layover-naive` on port `8004`:
+By isolating `layover-vanilla` on port `8004`:
 
-1. `docker kill layover-naive` kills only the in-memory coordinator. The Gateway remains alive, logging the timeout/disconnection and reporting it gracefully to the client.
+1. `docker kill layover-vanilla` kills only the in-memory coordinator. The Gateway remains alive, logging the timeout/disconnection and reporting it gracefully to the client.
 2. `docker kill layover-worker` kills only the Temporal worker. Temporal Server holds the task in queue, and the Gateway can poll for recovery.
 
 This symmetry ensures that differences in system behavior reflect **orchestration architecture**, not container deployment asymmetries.
@@ -233,7 +233,7 @@ NAME                 IMAGE                           COMMAND                  SE
 layover-flight       layover-flight-service          "uvicorn main:app --…"   flight-service       12 minutes ago   Up 12 minutes (healthy)   0.0.0.0:8001->8001/tcp
 layover-gateway      layover-gateway                 "uvicorn main:app --…"   gateway              12 minutes ago   Up 12 minutes (healthy)   0.0.0.0:8000->8000/tcp
 layover-hotel        layover-hotel-service           "uvicorn main:app --…"   hotel-service        12 minutes ago   Up 12 minutes (healthy)   0.0.0.0:8002->8002/tcp
-layover-naive        layover-naive-orchestrator      "uvicorn main:app --…"   naive-orchestrator   12 minutes ago   Up 12 minutes (healthy)   0.0.0.0:8004->8004/tcp
+layover-vanilla      layover-vanilla-orchestrator    "uvicorn main:app --…"   vanilla-orchestrator 12 minutes ago   Up 12 minutes (healthy)   0.0.0.0:8004->8004/tcp
 layover-payment      layover-payment-service         "uvicorn main:app --…"   payment-service      12 minutes ago   Up 12 minutes (healthy)   0.0.0.0:8003->8003/tcp
 layover-temporal     temporalio/temporal:latest      "server start-dev --…"   temporal             12 minutes ago   Up 12 minutes             0.0.0.0:7233->7233/tcp, 0.0.0.0:8233->8233/tcp
 layover-worker       layover-temporal-worker         "python run_worker.py"   temporal-worker      12 minutes ago   Up 12 minutes             
@@ -253,7 +253,7 @@ curl -s http://localhost:8000/health | jq .
     {"name": "Flight Service", "url": "http://flight-service:8001", "status": "ok", "latency_ms": 2.1},
     {"name": "Hotel Service", "url": "http://hotel-service:8002", "status": "ok", "latency_ms": 1.9},
     {"name": "Payment Service", "url": "http://payment-service:8003", "status": "ok", "latency_ms": 1.7},
-    {"name": "Vanilla Orchestrator", "url": "http://naive-orchestrator:8004", "status": "ok", "latency_ms": 2.0}
+    {"name": "Vanilla Orchestrator", "url": "http://vanilla-orchestrator:8004", "status": "ok", "latency_ms": 2.0}
   ]
 }
 ```
