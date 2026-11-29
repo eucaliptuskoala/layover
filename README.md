@@ -11,7 +11,7 @@ When building distributed systems, partial failures are inevitable: network time
 
 **Layover** is a study comparing two approaches to multi-service distributed workflows:
 
-1. **Vanilla In-Memory Saga Baseline:** Direct HTTP coordination (`Flight -> Hotel -> Payment`) maintaining an in-memory LIFO compensation stack in `try/except` (labelled `vanilla` in the codebase).
+1. **Vanilla In-Memory Saga Baseline:** Direct HTTP coordination (`Flight -> Hotel -> Payment`) maintaining an in-memory LIFO compensation stack in `try/except`.
 2. **Durable Saga (Temporal):** Orchestrated execution implementing the **Saga pattern** backed by a persistent event-sourcing engine with automated retries and durable compensating rollbacks.
 
 Full personal development plan, learning outcomes, and research cycle details can be found in [docs/pdp.md](docs/pdp.md).
@@ -20,45 +20,47 @@ Full personal development plan, learning outcomes, and research cycle details ca
 
 ## Architecture
 
-The project consists of three independent microservices following the **database-per-service** pattern, a coordinator layer, and a control UI:
+The project consists of three independent microservices following the **database-per-service** pattern, dual orchestrator engines behind a stateless strategy dispatcher, an observability stack, and a reactive control UI:
 
-```text
-                  +-----------------------------------+
-                  |      React Frontend (Vite :5173)  |
-                  |  - Booking Sandbox                |
-                  |  - Engine & Scenario Selection    |
-                  |  - Real-time State Topology       |
-                  +-----------------+-----------------+
-                                    |
-                           [ API Gateway :8000 ]
-                     (Stateless Strategy Dispatcher)
-                                    |
-                    +---------------+---------------+
-                    | (HTTP :8004)                  | (gRPC :7233)
-                    v                               v
-         [ Vanilla Orchestrator ]          [ Temporal Cluster ]
-         (layover-vanilla :8004)          (Durable History Engine)
-         (In-Memory LIFO Stack)                     |
-                    |                     [ Temporal Worker ]
-                    |                     (Workflow Activities)
-                    |                               |
-                    +---------------+---------------+
-                                    |
-            +------------------------+------------------------+
-            |                        |                        |
-            v                        v                        v
-   +------------------+     +------------------+     +------------------+
-   |  Flight Service  |     |  Hotel Service   |     | Payment Service  |
-   |     (:8001)      |     |     (:8002)      |     |     (:8003)      |
-   |    flight.db     |     |     hotel.db     |     |    payment.db    |
-   +------------------+     +------------------+     +------------------+
+```mermaid
+flowchart TD
+    UI["React 19 UI (:5173)<br/>Booking Sandbox & Topology"] -->|HTTP /api/*| GW["API Gateway (:8000)<br/>Stateless Strategy Dispatcher"]
+
+    GW -->|HTTP :8004| Vanilla["Vanilla Orchestrator (:8004)<br/>In-Memory LIFO Stack"]
+    GW -->|gRPC :7233| Temporal["Temporal Server (:7233 / :8233)<br/>Durable Event History"]
+    Temporal <-->|Task Queue| Worker["Temporal Worker (:8005)<br/>Workflow & Activities"]
+
+    Vanilla -->|HTTP| Flight["Flight Service (:8001)<br/>flight.db (SQLite)"]
+    Vanilla -->|HTTP| Hotel["Hotel Service (:8002)<br/>hotel.db (SQLite)"]
+    Vanilla -->|HTTP| Payment["Payment Service (:8003)<br/>payment.db (SQLite)"]
+
+    Worker -->|HTTP| Flight
+    Worker -->|HTTP| Hotel
+    Worker -->|HTTP| Payment
+
+    Prom["Prometheus (:9090)<br/>5s /metrics Scrape"] -.->|Scrapes :8000-8005, :9091| GW
+    Grafana["Grafana (:3000)<br/>Provisioned Dashboards"] --> Prom
+
+    classDef clientNode fill:#ffffff,stroke:#64748b,stroke-width:1.5px,color:#0f172a;
+    classDef gatewayNode fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a;
+    classDef vanillaNode fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#92400e;
+    classDef temporalNode fill:#f0fdf4,stroke:#16a34a,stroke-width:2px,color:#14532d;
+    classDef serviceNode fill:#f8fafc,stroke:#475569,stroke-width:1.5px,color:#0f172a;
+    classDef obsNode fill:#f5f3ff,stroke:#7c3aed,stroke-width:1.5px,color:#4c1d95;
+
+    class UI clientNode;
+    class GW gatewayNode;
+    class Vanilla vanillaNode;
+    class Temporal,Worker temporalNode;
+    class Flight,Hotel,Payment serviceNode;
+    class Prom,Grafana obsNode;
 ```
 
 ### Services & Components
 
 | Component | Port | Persistence | Primary Endpoints / Role |
 | :--- | :--- | :--- | :--- |
-| **API Gateway** | `8000` | Stateless | `POST /api/bookings`, `GET /health`, `GET /scenarios` |
+| **API Gateway** | `8000` | Stateless | `POST /api/bookings`, `GET /api/bookings/{booking_id}/audit`, `GET /health`, `GET /api/scenarios` |
 | **Flight Service** | `8001` | `flight.db` (SQLite) | `POST /reserve`, `POST /confirm`, `POST /cancel`, `GET /health` |
 | **Hotel Service** | `8002` | `hotel.db` (SQLite) | `POST /reserve`, `POST /confirm`, `POST /cancel`, `GET /health` |
 | **Payment Service** | `8003` | `payment.db` (SQLite) | `POST /charge`, `POST /refund`, `GET /health` |
@@ -111,17 +113,17 @@ Copy `.env.example` to `.env` (already done by default):
 cp .env.example .env
 ```
 
-### 3. Run the Test Suite (120 Automated Tests)
+### 3. Run the Test Suite (151 Automated Tests)
 
-The platform is backed by a 120-test multi-tier quality harness across backend and frontend:
-* **75 Backend Tests (Pytest):** SQLite schema & CAS updates, ASGI contract tests, strategy dispatching, and Temporal Saga workflows with **Workflow Replay Determinism Verification**.
-* **45 Frontend Tests (Vitest):** Component state synchronization, reactive total calculations, and API error guard testing.
+The platform is backed by a 151-test multi-tier quality harness across backend and frontend:
+* **103 Backend Tests (Pytest):** 94 unit/contract tests (`services/` [39], `orchestrators/vanilla` [18], `orchestrators/temporal` [11], `gateway` [26]) covering SQLite CAS updates, ASGI contracts, strategy dispatching, and Temporal **Workflow Replay Determinism Verification**, plus 9 opt-in live & `SIGKILL` chaos integration tests (`gateway/tests/integration`).
+* **48 Frontend Tests (Vitest):** Component state synchronization, topology playback, audit card behavior, and API error guard testing.
 
 ```bash
-# Run backend test suites across all services and orchestrators (75 tests)
+# Run default backend unit & contract suites (94 tests)
 for d in services/* orchestrators/vanilla orchestrators/temporal gateway; do (cd "$d" && uv run pytest); done
 
-# Run frontend Vitest suite (45 tests)
+# Run frontend Vitest suite (48 tests)
 cd ui && npm test -- --run
 
 # On-demand cross-container database integrity & orphaned hold check
@@ -252,19 +254,24 @@ layover/
 │
 ├── ui/                        # React 19 UI Dashboard (:5173); interactive sandbox & state visualizer
 │
+├── monitoring/                # Declarative Observability Stack
+│   ├── prometheus/            # Scrape configuration for services, worker, and Temporal server
+│   └── grafana/               # Auto-provisioned datasources & resource footprint dashboard
+│
 ├── scripts/                   # Operational & Integrity Tooling
 │   └── check_integrity.py     # Cross-container SQLite audit (orphaned holds & balance checks)
 │
 ├── docs/                      # Personal Development Plan, Cycle Reports & Portfolio Evidences
+│   ├── collection-description.md # Portfolio collection index mapped to LO1–LO5
 │   ├── pdp.md                 # 5-Cycle Research & Learning Outcomes plan
 │   ├── cycle-1.md             # Cycle 1 Research & Problem Scoping report
 │   ├── cycle-4.md             # Cycle 4 Baseline In-Memory & UI Dashboard report
-│   ├── demo-scenarios.md      # Live demonstration runbook & Bloom Level 4/5 defense Q&A
+│   ├── cycle-5.md             # Cycle 5 Empirical Comparison, Monitoring & ADR Synthesis
 │   ├── feedback.md            # Peer knowledge sharing feedback notes
 │   └── evidences/             # Portfolio evidence documents (LO1, LO2, LO3, LO4 ADR, LO5)
 │       ├── lo1/               # Microservices architecture, UI, and orchestrators
-│       ├── lo2/               # 120-test multi-tier quality suite & chaos testing
-│       ├── lo3/               # 7-container Docker ecosystem & CI/CD matrix pipeline
+│       ├── lo2/               # Multi-tier quality suite, Replayer & SIGKILL chaos testing
+│       ├── lo3/               # 9-container Docker + Observability ecosystem & CI/CD pipeline
 │       ├── lo4/               # Architectural Decision Record (ADR: In-Memory vs. Temporal)
 │       └── lo5/               # Peer feedback analysis & Personal Leadership reflection
 │
