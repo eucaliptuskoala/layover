@@ -124,6 +124,15 @@ async def audit_booking_state(
             payment_task,
         )
 
+        # A CHARGED payment is expected once both upstream reservations are CONFIRMED.
+        if (
+            flight_audit.status == 'CONFIRMED'
+            and hotel_audit.status == 'CONFIRMED'
+            and payment_audit.status == 'CHARGED'
+        ):
+            payment_audit.is_stranded = False
+            payment_audit.message = 'Consistent state (CHARGED)'
+
         has_stranded = (
             flight_audit.is_stranded or hotel_audit.is_stranded or payment_audit.is_stranded
         )

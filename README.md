@@ -80,6 +80,22 @@ The API Gateway (`POST /api/bookings`) accepts `orchestrator: 'temporal' | 'vani
 
 ---
 
+## Screenshots
+
+### Booking Sandbox & Live Cluster Health
+
+![Layover UI — Checkout and Cluster Health](docs/assets/ui-checkout.png)
+
+### Confirmed Saga & Consistent Database Audit
+
+![Layover UI — Confirmed Saga and Consistent State](docs/assets/ui-confirmed.png)
+
+### LIFO Compensation Rollback on Insufficient Funds
+
+![Layover UI — LIFO Compensation Rollback](docs/assets/ui-compensated.png)
+
+---
+
 ## Prerequisites
 
 - **Python:** 3.11 or newer (managed via `uv`)
@@ -262,6 +278,7 @@ layover/
 │   └── check_integrity.py     # Cross-container SQLite audit (orphaned holds & balance checks)
 │
 ├── docs/                      # Personal Development Plan, Cycle Reports & Portfolio Evidences
+│   ├── assets/                # UI screenshots used in README
 │   ├── collection-description.md # Portfolio collection index mapped to LO1–LO5
 │   ├── pdp.md                 # 5-Cycle Research & Learning Outcomes plan
 │   ├── cycle-1.md             # Cycle 1 Research & Problem Scoping report

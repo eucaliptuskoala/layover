@@ -314,3 +314,44 @@ async def test_audit_endpoint_consistent_state(test_client: AsyncClient, monkeyp
     assert data['flight']['status'] == 'CANCELLED'
     assert data['flight']['is_stranded'] is False
     assert data['summary'] == 'All service databases are in a consistent state.'
+
+
+@pytest.mark.asyncio
+async def test_audit_endpoint_confirmed_booking_is_consistent(test_client: AsyncClient, monkeypatch):
+    """Verifies that a CHARGED payment alongside CONFIRMED flight and hotel is consistent."""
+    import httpx
+
+    original_get = httpx.AsyncClient.get
+
+    async def mock_get(self, url, *args, **kwargs):
+        url_str = str(url)
+        if '8001/reservations/bk-confirmed-test' in url_str:
+            return httpx.Response(
+                status_code=200,
+                json={'booking_id': 'bk-confirmed-test', 'status': 'CONFIRMED'},
+            )
+        if '8002/reservations/bk-confirmed-test' in url_str:
+            return httpx.Response(
+                status_code=200,
+                json={'booking_id': 'bk-confirmed-test', 'status': 'CONFIRMED'},
+            )
+        if '8003/payment/bk-confirmed-test' in url_str:
+            return httpx.Response(
+                status_code=200,
+                json={'booking_id': 'bk-confirmed-test', 'status': 'CHARGED'},
+            )
+        return await original_get(self, url, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, 'get', mock_get)
+
+    response = await test_client.get('/api/bookings/bk-confirmed-test/audit')
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data['booking_id'] == 'bk-confirmed-test'
+    assert data['has_stranded_records'] is False
+    assert data['flight']['is_stranded'] is False
+    assert data['hotel']['is_stranded'] is False
+    assert data['payment']['status'] == 'CHARGED'
+    assert data['payment']['is_stranded'] is False
+    assert data['summary'] == 'All service databases are in a consistent state.'
